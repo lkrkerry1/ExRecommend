@@ -57,7 +57,7 @@ class CrawlPipeline:
         total_galleries = 0
         page_count = 0
 
-        next_url: str | None = "/favorites.php"
+        next_url: str | None = "https://exhentai.org/favorites.php"
 
         while next_url is not None:
             if max_pages is not None and page_count >= max_pages:
