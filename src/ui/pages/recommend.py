@@ -1,7 +1,8 @@
-"""Streamlit page: tag-based gallery recommendation."""
+"""Streamlit page: tag discovery & gallery recommendation."""
 
 import streamlit as st
 
+from ...recommender.tag_discovery import EXHENTAI_TAG_URL, discover_tags
 from ...recommender.tag_stats import recommend_by_tags
 from ...recommender.tfidf import recommend_tfidf
 from ...storage.database import (
@@ -15,7 +16,7 @@ from ..components import init_app
 
 def render_recommend_page() -> None:
     """Render the recommendation browsing page."""
-    st.title("🔍 Tag Recommender")
+    st.title("🔍 Recommend")
 
     init_app()
     session = get_session()
@@ -26,6 +27,25 @@ def render_recommend_page() -> None:
         session.close()
         return
 
+    tab_gallery, tab_tag = st.tabs(
+        ["📚 Gallery Recommendations", "🏷️ Tag Discovery"]
+    )
+
+    with tab_gallery:
+        _render_gallery_recommend(session)
+
+    with tab_tag:
+        _render_tag_discovery(session)
+
+    session.close()
+
+
+# ------------------------------------------------------------------
+# Gallery recommendation (existing)
+# ------------------------------------------------------------------
+
+
+def _render_gallery_recommend(session) -> None:
     all_galleries = get_all_galleries(session)
 
     st.subheader("1. Select Seed Galleries")
@@ -43,12 +63,11 @@ def render_recommend_page() -> None:
     if not seed_labels:
         st.info("Select gallery(s) above to get recommendations.")
         _show_all_galleries(all_galleries)
-        session.close()
         return
 
     seed_ids = [gallery_options[label] for label in seed_labels]
 
-    st.subheader("2. Recommendation Algorithm")
+    st.subheader("2. Algorithm")
 
     algo = st.radio(
         "Choose method",
@@ -84,15 +103,12 @@ def render_recommend_page() -> None:
 
     if not results:
         st.info("No recommendations found.")
-        session.close()
         return
 
     st.markdown(f"**{len(results)}** galleries recommended:")
-
     for gallery, score in results:
         with st.container(border=True):
             col1, col2 = st.columns([1, 4])
-
             with col1:
                 if gallery.thumbnail_url:
                     st.image(
@@ -101,7 +117,6 @@ def render_recommend_page() -> None:
                     )
                 else:
                     st.write("🖼️ No thumb")
-
             with col2:
                 st.markdown(
                     f"### [{gallery.title}]"
@@ -113,22 +128,82 @@ def render_recommend_page() -> None:
                     f"Category: {gallery.category or 'N/A'} | "
                     f"Score: {score:.4f}"
                 )
-
                 tags_by_ns = _group_tags(gallery.tags)
                 for ns, names in tags_by_ns.items():
                     st.markdown(
                         f"**{ns}**: {' '.join(f'`{n}`' for n in names)}"
                     )
 
-    session.close()
+
+# ------------------------------------------------------------------
+# Tag Discovery
+# ------------------------------------------------------------------
 
 
-def _show_all_galleries(
-    galleries: list[GalleryItem],
-) -> None:
+def _render_tag_discovery(session) -> None:
+    st.subheader("Discover New Tags")
+    st.markdown(
+        "Based on your favorites collection, find tags that frequently "
+        "co-occur with your existing tags but are not yet in your library. "
+        "Click any tag to browse it on ExHentai."
+    )
+
+    col1, col2 = st.columns(2)
+    with col1:
+        top_k = st.slider("Tags to show", 10, 100, 30, key="tag_top_k")
+    with col2:
+        min_co = st.slider(
+            "Min. co-occurrence",
+            1,
+            10,
+            2,
+            key="tag_min_co",
+            help="Only show tags that co-occur with at least this many of your tags",
+        )
+
+    if st.button("🔍 Discover Tags", type="primary"):
+        with st.spinner("Analyzing tag relationships..."):
+            results = discover_tags(session, top_k=top_k, min_cooccur=min_co)
+
+        if not results:
+            st.info(
+                "No new tag candidates found. Try crawling more galleries first."
+            )
+            return
+
+        st.markdown(f"**{len(results)}** tag recommendations:")
+
+        for tag, score, related in results:
+            tag_url = EXHENTAI_TAG_URL.format(
+                namespace=tag.namespace or "other", name=tag.name
+            )
+            with st.container(border=True):
+                col_left, col_right = st.columns([3, 1])
+                with col_left:
+                    st.markdown(f"### [{tag.name}]({tag_url})")
+                    st.caption(
+                        f"Namespace: `{tag.namespace or 'other'}` | "
+                        f"Score: {score:.2f}"
+                    )
+                    if related:
+                        rel_names = ", ".join(f"`{t.name}`" for t in related)
+                        st.caption(f"Related: {rel_names}")
+                with col_right:
+                    st.link_button(
+                        "Open on ExHentai",
+                        tag_url,
+                        use_container_width=True,
+                    )
+
+
+# ------------------------------------------------------------------
+# Shared helpers
+# ------------------------------------------------------------------
+
+
+def _show_all_galleries(galleries: list[GalleryItem]) -> None:
     """Show all galleries as a table when no seeds selected."""
     st.subheader("All Galleries")
-
     data: list[dict] = []
     for g in galleries:
         tag_names = ", ".join(t.name for t in g.tags[:10])
@@ -140,10 +215,9 @@ def _show_all_galleries(
                 "Title": g.title,
                 "Category": g.category or "-",
                 "Tags": tag_names,
-                "URL": (f"https://exhentai.org/g/{g.gid}/{g.token}/"),
+                "URL": f"https://exhentai.org/g/{g.gid}/{g.token}/",
             }
         )
-
     st.dataframe(
         data,
         column_config={
