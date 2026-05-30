@@ -1,1 +1,1 @@
-[fix] change main.py to absolute imports for streamlit run
+[fix] ensure ExClient loads config on init and resets HTTP client after cookie save

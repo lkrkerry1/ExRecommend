@@ -78,6 +78,7 @@ def render_config_page() -> None:
 
                 client._config = config
                 client._rate_limit = new_rate_limit
+                client.reload()
 
                 st.success("Configuration saved. Go to Crawl page to start.")
                 st.rerun()

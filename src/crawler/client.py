@@ -25,6 +25,7 @@ class ExClient:
         self._config: dict[str, Any] = {}
         self._client: httpx.Client | None = None
         self._rate_limit: float = 2.0
+        self._load_config()
 
     @property
     def client(self) -> httpx.Client:
@@ -92,6 +93,11 @@ class ExClient:
         """GET a page relative to BASE_URL."""
         url = f"{BASE_URL}{path}"
         return self.get(url, **kwargs)
+
+    def reload(self) -> None:
+        """Close and reset the client so it picks up latest config."""
+        self.close()
+        self._load_config()
 
     def close(self) -> None:
         if self._client:
