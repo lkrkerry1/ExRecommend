@@ -2,7 +2,7 @@
 
 import streamlit as st
 
-from ...recommender.tag_discovery import EXHENTAI_TAG_URL, discover_tags
+from ...recommender.tag_discovery import build_tag_url, discover_tags
 from ...recommender.tag_stats import recommend_by_tags
 from ...recommender.tfidf import recommend_tfidf
 from ...storage.database import (
@@ -174,7 +174,7 @@ def _render_tag_discovery(session) -> None:
         st.markdown(f"**{len(results)}** tag recommendations:")
 
         for tag, score, related, freq in results:
-            tag_url = EXHENTAI_TAG_URL.format(
+            tag_url = build_tag_url(
                 namespace=tag.namespace or "other", name=tag.name
             )
             with st.container(border=True):

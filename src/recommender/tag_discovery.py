@@ -7,6 +7,7 @@ a tag opens the full-site search, not just your favorites.
 """
 
 from collections import defaultdict
+from urllib.parse import quote
 
 from loguru import logger
 from sqlalchemy.orm import Session
@@ -15,6 +16,13 @@ from ..storage.database import get_all_galleries
 from ..storage.models import Tag
 
 EXHENTAI_TAG_URL = "https://exhentai.org/tag/{namespace}:{name}"
+
+
+def build_tag_url(namespace: str, name: str) -> str:
+    """Build a URL-encoded ExHentai tag URL."""
+    encoded_ns = quote(namespace or "other", safe="")
+    encoded_name = quote(name, safe="")
+    return f"https://exhentai.org/tag/{encoded_ns}:{encoded_name}"
 
 
 def discover_tags(
