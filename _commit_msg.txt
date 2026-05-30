@@ -1,0 +1,1 @@
+[fix] change main.py to absolute imports for streamlit run

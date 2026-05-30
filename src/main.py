@@ -6,10 +6,10 @@ Run with:
 
 import streamlit as st
 
-from .ui.components import render_sidebar_status
-from .ui.pages.config import render_config_page
-from .ui.pages.crawl import render_crawl_page
-from .ui.pages.recommend import render_recommend_page
+from src.ui.components import render_sidebar_status
+from src.ui.pages.config import render_config_page
+from src.ui.pages.crawl import render_crawl_page
+from src.ui.pages.recommend import render_recommend_page
 
 st.set_page_config(
     page_title="ExRecommend",

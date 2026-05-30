@@ -1,5 +1,6 @@
 """TF-IDF based tag similarity recommendation."""
 
+import numpy as np
 from loguru import logger
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
@@ -70,7 +71,8 @@ def recommend_tfidf(
         logger.warning("No seed galleries found in TF-IDF index")
         return []
 
-    seed_vector = tfidf_matrix[seed_indices].mean(axis=0)  # type: ignore[union-attr]
+    seed_mean = tfidf_matrix[seed_indices].mean(axis=0)  # type: ignore[union-attr]
+    seed_vector = np.asarray(seed_mean)
 
     sim_scores = cosine_similarity(seed_vector, tfidf_matrix).flatten()
 
