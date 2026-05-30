@@ -1,6 +1,6 @@
 """Crawl pipeline: orchestrate favorites scraping and storage."""
 
-from typing import Optional
+from collections.abc import Callable
 
 from loguru import logger
 from sqlalchemy.orm import Session
@@ -12,7 +12,11 @@ from ..storage.database import (
     upsert_gallery,
 )
 from .client import ExClient
-from .parser import parse_favorites_page, parse_gallery_detail
+from .parser import (
+    get_next_page_url,
+    parse_favorites_page,
+    parse_gallery_detail,
+)
 
 
 class CrawlPipeline:
@@ -28,10 +32,13 @@ class CrawlPipeline:
 
     def crawl_favorites(
         self,
-        max_pages: Optional[int] = None,
-        progress_callback: Optional[callable] = None,
+        max_pages: int | None = None,
+        progress_callback: Callable[[int, int], None] | None = None,
     ) -> int:
-        """Crawl all favorite galleries.
+        """Crawl all favorite galleries using #unext links.
+
+        ExHentai does not use ?page=N for favorites pagination.
+        Instead each page carries a seek/token in <a id="unext">.
 
         Args:
             max_pages: Max favorite listing pages to crawl.
@@ -48,37 +55,32 @@ class CrawlPipeline:
 
         init_db()
         total_galleries = 0
+        page_count = 0
 
-        for page in range(0, 100000):
-            if max_pages is not None and page >= max_pages:
+        next_url: str | None = "/favorites.php"
+
+        while next_url is not None:
+            if max_pages is not None and page_count >= max_pages:
                 break
+            page_count += 1
 
-            page_path = f"/favorites.php?page={page}"
-            logger.info(f"Fetching favorites page {page}")
+            logger.info(f"Fetching favorites page {page_count}: {next_url}")
             try:
-                resp = self._client.get_page(page_path)
+                resp = self._client.get(next_url)
             except Exception as exc:
-                logger.error(
-                    f"Failed to fetch page {page}: {exc}"
-                )
+                logger.error(f"Failed to fetch page {page_count}: {exc}")
                 break
 
             if "No hits found" in resp.text or "No hits" in resp.text:
-                logger.info(
-                    f"No more favorites on page {page}, done."
-                )
+                logger.info(f"No more favorites on page {page_count}, done.")
                 break
 
             galleries = parse_favorites_page(resp.text)
             if not galleries:
-                logger.info(
-                    f"No gallery links on page {page}, done."
-                )
+                logger.info(f"No gallery links on page {page_count}, done.")
                 break
 
-            logger.info(
-                f"Page {page}: found {len(galleries)} galleries"
-            )
+            logger.info(f"Page {page_count}: found {len(galleries)} galleries")
 
             for idx, (gid, token, url) in enumerate(galleries):
                 try:
@@ -86,22 +88,21 @@ class CrawlPipeline:
                     if detail:
                         total_galleries += 1
                     if progress_callback:
-                        progress_callback(
-                            idx + 1, len(galleries)
-                        )
+                        progress_callback(idx + 1, len(galleries))
                 except Exception as exc:
-                    logger.error(
-                        f"Error crawling gallery {url}: {exc}"
-                    )
+                    logger.error(f"Error crawling gallery {url}: {exc}")
 
             self._session.commit()
 
-        logger.info(
-            f"Crawl complete: {total_galleries} galleries total"
-        )
+            # Follow #unext for next page
+            next_url = get_next_page_url(resp.text)
+            if next_url is None:
+                logger.info("No #unext link found, crawl finished.")
+
+        logger.info(f"Crawl complete: {total_galleries} galleries total")
         return total_galleries
 
-    def _crawl_gallery(self, url: str) -> Optional[dict]:
+    def _crawl_gallery(self, url: str) -> dict | None:
         """Fetch and parse a single gallery, then store to DB."""
         try:
             resp = self._client.get(url)

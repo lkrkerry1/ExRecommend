@@ -8,6 +8,25 @@ from bs4 import BeautifulSoup
 GALLERY_LINK_PATTERN = re.compile(r"/g/(\d+)/([a-f0-9]+)/")
 
 
+def get_next_page_url(html: str) -> str | None:
+    """Extract the 'next page' URL from a favorites listing.
+
+    ExHentai uses #unext as the 'next page' link selector,
+    with a seek/token-based pagination instead of ?page=N.
+    """
+    soup = BeautifulSoup(html, "lxml")
+    next_link = soup.select_one("#unext")
+    if next_link is None:
+        return None
+    href = next_link.get("href")
+    if href is None:
+        return None
+    href = str(href)
+    if href.startswith("/"):
+        return f"https://exhentai.org{href}"
+    return href
+
+
 def parse_favorites_page(
     html: str,
 ) -> list[tuple[int, str, str]]:
