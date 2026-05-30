@@ -1,0 +1,123 @@
+"""HTML parser for ExHentai favorites and gallery detail pages."""
+
+import re
+from datetime import datetime
+
+from bs4 import BeautifulSoup
+
+GALLERY_LINK_PATTERN = re.compile(r"/g/(\d+)/([a-f0-9]+)/")
+
+
+def parse_favorites_page(
+    html: str,
+) -> list[tuple[int, str, str]]:
+    """Extract gallery links from a favorites listing page.
+
+    Returns list of (gid, token, url) tuples.
+    """
+    soup = BeautifulSoup(html, "lxml")
+    galleries: list[tuple[int, str, str]] = []
+    seen = set()
+
+    for link in soup.select("a[href]"):
+        href = str(link.get("href", ""))
+        match = GALLERY_LINK_PATTERN.search(href)
+        if match:
+            gid = int(match.group(1))
+            token = match.group(2)
+            url = f"https://exhentai.org/g/{gid}/{token}/"
+            key = (gid, token)
+            if key not in seen:
+                seen.add(key)
+                galleries.append((gid, token, url))
+
+    return galleries
+
+
+def parse_gallery_detail(html: str, url: str) -> dict | None:
+    """Parse a gallery detail page.
+
+    Returns dict with keys:
+        gid, token, title, category, thumbnail_url,
+        posted_date, favorited_at, tags
+    """
+    soup = BeautifulSoup(html, "lxml")
+
+    # --- Title ---
+    title_tag = soup.select_one("#gn, h1")
+    title = title_tag.get_text(strip=True) if title_tag else "Unknown"
+
+    # --- Category ---
+    category_tag = soup.select_one("#gdc .cs")
+    category = category_tag.get_text(strip=True) if category_tag else None
+
+    # --- Thumbnail ---
+    thumb_tag = soup.select_one("#gd1 img, .gm img")
+    thumbnail_url = thumb_tag.get("src") if thumb_tag else None
+
+    # --- GID / Token ---
+    match = GALLERY_LINK_PATTERN.search(url)
+    if not match:
+        return None
+    gid = int(match.group(1))
+    token = match.group(2)
+
+    # --- Posted date ---
+    posted_date: datetime | None = None
+    for td in soup.select("#gdd td.gdt2"):
+        text = td.get_text(strip=True)
+        # ExHentai date format example: 2024-12-25 14:30
+        try:
+            posted_date = datetime.strptime(text, "%Y-%m-%d %H:%M")
+            break
+        except ValueError:
+            continue
+
+    # --- Favorited time ---
+    favorited_at: datetime | None = None
+    for div in soup.select("#fav > div"):
+        span = div.find("span")
+        if span and "Favorited:" in span.get_text():
+            # Text like "Favorited: 2024-12-26 10:00"
+            raw = span.get_text(strip=True)
+            date_str = raw.replace("Favorited:", "").strip()
+            try:
+                favorited_at = datetime.strptime(date_str, "%Y-%m-%d %H:%M")
+            except ValueError:
+                pass
+            break
+
+    # --- Tags ---
+    tags: list[tuple[str, str, int]] = []
+    tag_rows = soup.select("#taglist tr")
+    for row in tag_rows:
+        td_ns = row.select_one("td.tc")
+        td_tags = row.select("td.tc + td > div")
+        if not td_ns or not td_tags:
+            continue
+        namespace = td_ns.get_text(strip=True).rstrip(":")
+        for div in td_tags:
+            name_tag = div.select_one("a")
+            vote_tag = div.select_one("span.nt, i")  # vote indicator
+            if name_tag:
+                name = name_tag.get_text(strip=True)
+                vote = 0
+                if vote_tag:
+                    vote_text = vote_tag.get_text(strip=True)
+                    if vote_text.startswith("+"):
+                        vote = 1
+                    elif vote_text.startswith("-"):
+                        vote = -1
+                tags.append((name, namespace, vote))
+
+    return {
+        "gid": gid,
+        "token": token,
+        "title": title,
+        "category": category,
+        "thumbnail_url": thumbnail_url,
+        "url": url,
+        "posted_date": posted_date,
+        "favorited_at": favorited_at,
+        "tags": tags,
+    }
