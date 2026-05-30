@@ -152,18 +152,18 @@ def _render_tag_discovery(session) -> None:
     with col1:
         top_k = st.slider("Tags to show", 10, 100, 30, key="tag_top_k")
     with col2:
-        min_co = st.slider(
-            "Min. co-occurrence",
+        min_freq = st.slider(
+            "Min. frequency",
             1,
             10,
-            2,
-            key="tag_min_co",
-            help="Only show tags that co-occur with at least this many of your tags",
+            1,
+            key="tag_min_freq",
+            help="Only score tags that appear in at least this many galleries",
         )
 
     if st.button("🔍 Discover Tags", type="primary"):
         with st.spinner("Analyzing tag relationships..."):
-            results = discover_tags(session, top_k=top_k, min_cooccur=min_co)
+            results = discover_tags(session, top_k=top_k, min_freq=min_freq)
 
         if not results:
             st.info(
@@ -173,7 +173,7 @@ def _render_tag_discovery(session) -> None:
 
         st.markdown(f"**{len(results)}** tag recommendations:")
 
-        for tag, score, related in results:
+        for tag, score, related, freq in results:
             tag_url = EXHENTAI_TAG_URL.format(
                 namespace=tag.namespace or "other", name=tag.name
             )
@@ -183,7 +183,8 @@ def _render_tag_discovery(session) -> None:
                     st.markdown(f"### [{tag.name}]({tag_url})")
                     st.caption(
                         f"Namespace: `{tag.namespace or 'other'}` | "
-                        f"Score: {score:.2f}"
+                        f"Score: {score:.2f} | "
+                        f"Frequency: {freq}"
                     )
                     if related:
                         rel_names = ", ".join(f"`{t.name}`" for t in related)
