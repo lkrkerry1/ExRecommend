@@ -3,6 +3,7 @@
 import streamlit as st
 
 from ...crawler.client import ExClient
+from ...crawler.search import SearchEngine
 from ...crawler.taggroup_scraper import sync_user_tag_counts
 from ...recommender.tag_catalog import build_tag_url, load_tag_index
 from ...recommender.tag_discovery import discover_tags
@@ -52,7 +53,6 @@ def _render_gallery_recommend(session) -> None:
     all_galleries = get_all_galleries(session)
 
     st.subheader("1. Select Seed Galleries")
-
     gallery_options = {f"[{g.gid}] {g.title}": g.id for g in all_galleries}
     option_labels = list(gallery_options.keys())
 
@@ -71,27 +71,19 @@ def _render_gallery_recommend(session) -> None:
     seed_ids = [gallery_options[label] for label in seed_labels]
 
     st.subheader("2. Algorithm")
-
     algo = st.radio(
         "Choose method",
-        options=[
-            "TF-IDF Cosine Similarity",
-            "Jaccard Tag Overlap",
-        ],
+        options=["TF-IDF Cosine Similarity", "Jaccard Tag Overlap"],
         index=0,
     )
-
     top_k = st.slider("Number of results", 5, 50, 20)
-
     namespace_filter = st.multiselect(
         "Filter by tag namespace (optional)",
         options=_get_all_namespaces(session),
     )
-
     tag_index = load_tag_index()
 
     st.subheader("3. Results")
-
     with st.spinner("Computing recommendations..."):
         if "TF-IDF" in algo:
             results = recommend_tfidf(
@@ -121,10 +113,7 @@ def _render_gallery_recommend(session) -> None:
             col1, col2 = st.columns([1, 4])
             with col1:
                 if gallery.thumbnail_url:
-                    st.image(
-                        gallery.thumbnail_url,
-                        use_container_width=True,
-                    )
+                    st.image(gallery.thumbnail_url, use_container_width=True)
                 else:
                     st.write("🖼️ No thumb")
             with col2:
@@ -154,7 +143,7 @@ def _render_tag_discovery(session) -> None:
     st.subheader("Discover & Explore Tags")
     st.markdown(
         "Based on your favorites, discover tags worth exploring. "
-        "Global alias suggestions are shown when the tag catalog is loaded."
+        "Click **Search ExHentai** to find matching galleries."
     )
 
     tag_index = load_tag_index()
@@ -167,12 +156,11 @@ def _render_tag_discovery(session) -> None:
             f"{total_with} with counts)"
         )
 
-        # Count user tags missing global counts (with namespaces)
         all_galleries = get_all_galleries(session)
         tag_data: dict[str, str] = {}
         for g in all_galleries:
-            for tag in g.tags:
-                tag_data[tag.name] = tag.namespace or "other"
+            for tg_obj in g.tags:
+                tag_data[tg_obj.name] = tg_obj.namespace or "other"
         user_tag_names = list(tag_data.keys())
         user_tag_namespaces = [tag_data[n] for n in user_tag_names]
 
@@ -186,9 +174,10 @@ def _render_tag_discovery(session) -> None:
                 label += f" (+{catalog_missing} new)"
             if st.button(
                 label,
-                help=f"Fetch global search counts for {total_pending} user tags "
-                f"({missing} existing + {catalog_missing} new). "
-                f"~{total_pending * 2}s",
+                help=(
+                    f"Fetch global search counts for {total_pending} "
+                    f"user tags. ~{total_pending * 2}s"
+                ),
             ):
                 with st.spinner(f"Fetching counts for {total_pending} tags..."):
                     crawler_client = ExClient()
@@ -221,7 +210,7 @@ def _render_tag_discovery(session) -> None:
             10,
             1,
             key="tag_min_freq",
-            help="Only score tags that appear in at least this many galleries",
+            help="Only score tags appearing in at least this many galleries",
         )
 
     if st.button("🔍 Discover Tags", type="primary"):
@@ -241,25 +230,22 @@ def _render_tag_discovery(session) -> None:
 
         st.markdown(f"**{len(results)}** tag recommendations:")
 
-        for tag, score, related, freq, suggested in results:
+        for idx, (tag, score, related, freq, suggested) in enumerate(results):
             tag_url = build_tag_url(
                 namespace=tag.namespace or "other", name=tag.name
             )
             with st.container(border=True):
-                # Main tag info
                 col_left, col_right = st.columns([3, 1])
                 with col_left:
                     st.markdown(f"### [{tag.name}]({tag_url})")
                     st.caption(
                         f"Namespace: `{tag.namespace or 'other'}` | "
-                        f"Score: {score:.2f} | "
-                        f"Frequency: {freq}"
+                        f"Score: {score:.2f} | Frequency: {freq}"
                     )
                     if related:
                         rel_names = ", ".join(f"`{t.name}`" for t in related)
                         st.caption(f"Co-occurring: {rel_names}")
 
-                    # Global alias suggestions
                     if suggested:
                         st.markdown("**🌐 Suggested from wiki:**")
                         cols = st.columns(min(len(suggested), 4))
@@ -272,11 +258,53 @@ def _render_tag_discovery(session) -> None:
                                 st.markdown(f"[{sname}]({s_url})")
 
                 with col_right:
-                    st.link_button(
-                        "Open on ExHentai",
-                        tag_url,
-                        use_container_width=True,
-                    )
+                    col_btn1, col_btn2 = st.columns(2)
+                    with col_btn1:
+                        st.link_button(
+                            "Open Tag",
+                            tag_url,
+                            use_container_width=True,
+                        )
+                    with col_btn2:
+                        search_key = f"search_{idx}_{tag.name}"
+                        if st.button(
+                            "🔍 Search",
+                            key=search_key,
+                            use_container_width=True,
+                        ):
+                            with st.spinner(
+                                f"Searching ExHentai for '{tag.name}'..."
+                            ):
+                                client = ExClient()
+                                try:
+                                    engine = SearchEngine(client)
+                                    sr = engine.search_by_tag(
+                                        tag.name,
+                                        max_pages=1,
+                                        max_results=15,
+                                    )
+                                    st.session_state[
+                                        f"search_results_{idx}"
+                                    ] = sr
+                                finally:
+                                    client.close()
+                            st.rerun()
+
+                # Show search results if any
+                cache_key = f"search_results_{idx}"
+                if cache_key in st.session_state:
+                    sres = st.session_state[cache_key]
+                    if sres:
+                        st.markdown(f"**{len(sres)} galleries found:**")
+                        cols = st.columns(5)
+                        for j, sr in enumerate(sres):
+                            gallery_url = (
+                                f"https://exhentai.org/g/{sr.gid}/{sr.token}/"
+                            )
+                            with cols[j % 5]:
+                                st.markdown(f"[GID {sr.gid}]({gallery_url})")
+                    else:
+                        st.caption("No results found.")
 
 
 # ------------------------------------------------------------------
@@ -285,7 +313,6 @@ def _render_tag_discovery(session) -> None:
 
 
 def _show_all_galleries(galleries: list[GalleryItem]) -> None:
-    """Show all galleries as a table when no seeds selected."""
     st.subheader("All Galleries")
     data: list[dict] = []
     for g in galleries:
@@ -313,7 +340,6 @@ def _show_all_galleries(galleries: list[GalleryItem]) -> None:
 
 
 def _get_all_namespaces(session) -> list[str]:
-    """Return sorted list of all unique tag namespaces."""
     namespaces = (
         session.query(Tag.namespace).distinct().order_by(Tag.namespace).all()
     )
@@ -321,7 +347,6 @@ def _get_all_namespaces(session) -> list[str]:
 
 
 def _group_tags(tags: list[Tag]) -> dict[str, list[str]]:
-    """Group tags by namespace: {ns: [name, ...]}."""
     grouped: dict[str, list[str]] = {}
     for tag in tags:
         ns = tag.namespace or "other"
@@ -330,7 +355,6 @@ def _group_tags(tags: list[Tag]) -> dict[str, list[str]]:
 
 
 def _count_catalog_missing(tag_index, user_tag_names: list[str]) -> int:
-    """Count user tags not present at all in the catalog."""
     name_to_entry = {t.name.lower(): t for t in tag_index._catalog.tags}
     missing = 0
     for name in user_tag_names:
@@ -340,12 +364,10 @@ def _count_catalog_missing(tag_index, user_tag_names: list[str]) -> int:
 
 
 def _catalog_has_counts(tag_index) -> bool:
-    """Check if any tag in the catalog has a global_count set."""
     return any(t.global_count is not None for t in tag_index._catalog.tags)
 
 
 def _count_missing_counts(tag_index, user_tag_names: list[str]) -> int:
-    """Count how many user tags lack global_counts in the catalog."""
     name_to_entry = {t.name.lower(): t for t in tag_index._catalog.tags}
     missing = 0
     for name in user_tag_names:
@@ -359,8 +381,6 @@ def _filter_by_namespace(
     results: list[tuple[GalleryItem, float]],
     namespaces: list[str],
 ) -> list[tuple[GalleryItem, float]]:
-    """Filter recommended results to galleries that have
-    tags in the specified namespaces."""
     filtered: list[tuple[GalleryItem, float]] = []
     ns_set = set(namespaces)
     for gallery, score in results:
