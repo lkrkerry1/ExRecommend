@@ -23,6 +23,39 @@ SEARCH_BASE = "https://exhentai.org"
 CATALOG_PATH = Path("data/tag_catalog.json")
 GLOBAL_COUNT_RE = re.compile(r"Found\s+([\d,]+)\s+results\.")
 
+# Mapping from taggroup show number to human-readable namespace name
+# Derived from the actual page navigation links
+NAMESPACE_MAP: dict[str, str] = {
+    "1": "reclass",
+    "2": "language",
+    "3": "parody",
+    "4": "character",
+    "5": "group",
+    "6": "artist",
+    "7": "male",
+    "8": "female",
+    "9": "mixed",
+    "10": "cosplayer",
+    "11": "other",
+    "12": "location",
+}
+
+# Known tag name prefixes to strip from catalog entries
+TAG_PREFIX_MAP: dict[str, str] = {
+    "reclass": "reclass",
+    "language": "language",
+    "parody": "parody",
+    "character": "character",
+    "group": "group",
+    "artist": "artist",
+    "male": "male",
+    "female": "female",
+    "mixed": "mixed",
+    "cosplayer": "cosplayer",
+    "other": "other",
+    "location": "location",
+}
+
 
 @dataclass
 class TagEntry:
@@ -98,19 +131,31 @@ def _parse_taggroup_page(html: str) -> list[tuple[str, str, list[str]]]:
             continue
         name = name_link.get_text(strip=True)
 
-        # First td: namespace
-        namespace = cells[0].get_text(strip=True)
+        # First td: namespace (numeric ID, map to readable name)
+        raw_ns = cells[0].get_text(strip=True)
+        namespace = NAMESPACE_MAP.get(raw_ns, raw_ns)
 
-        # Remaining cells: aliases
+        # Clean tag name: strip known prefix like "reclass:"
+        clean_name = _strip_tag_prefix(name)
+
+        # Remaining cells: aliases (also clean)
         aliases: list[str] = []
         for cell in cells[2:]:
             text = cell.get_text(strip=True)
             if text:
-                aliases.append(text)
+                aliases.append(_strip_tag_prefix(text))
 
-        results.append((name, namespace, aliases))
+        results.append((clean_name, namespace, aliases))
 
     return results
+
+
+def _strip_tag_prefix(text: str) -> str:
+    """Strip known namespace prefix like 'reclass:' from a tag name."""
+    for prefix in TAG_PREFIX_MAP:
+        if text.lower().startswith(prefix.lower() + ":"):
+            return text[len(prefix) + 1 :]
+    return text
 
 
 def _parse_search_count(html: str) -> int | None:
@@ -150,7 +195,7 @@ def scrape_tag_catalog(
 
     # --- Phase 1: fetch taggroups ---
     existing_tags: set[str] = set()
-    for show in range(12):
+    for show in range(13):
         url = f"{TAGGROUP_BASE}?show={show}"
         logger.info(f"Fetching taggroup {show}: {url}")
         try:
