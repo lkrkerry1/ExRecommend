@@ -1,8 +1,13 @@
-"""TF-IDF based tag similarity recommendation."""
+"""TF-IDF based tag similarity recommendation.
+
+Supports optional global IDF weighting via TagIndex
+for better tag discrimination.
+"""
+
+import math
 
 import numpy as np
 from loguru import logger
-from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 from sqlalchemy.orm import Session
 
@@ -10,15 +15,93 @@ from ..storage.database import get_all_galleries, get_gallery_by_id
 from ..storage.models import GalleryItem
 
 
-def _build_tag_documents(
-    galleries: list[GalleryItem],
-) -> tuple[list[int], list[str], dict[int, int]]:
-    """Convert gallery tags into text documents for TF-IDF.
+def recommend_tfidf(
+    session: Session,
+    seed_gallery_ids: list[int],
+    top_k: int = 20,
+    tag_index=None,
+    idf_alpha: float = 0.5,
+) -> list[tuple[GalleryItem, float]]:
+    """Recommend galleries using TF-IDF cosine similarity on tags.
+
+    When tag_index is provided, mixes in global IDF:
+        IDF_hybrid = alpha × IDF_local + (1 - alpha) × IDF_global
+
+    Args:
+        session: database session.
+        seed_gallery_ids: list of internal gallery ids as seeds.
+        top_k: max results to return.
+        tag_index: optional TagIndex for global IDF.
+        idf_alpha: weight of local IDF (0=all global, 1=all local).
 
     Returns:
-        gallery_ids: ordered list of gallery db ids.
-        documents: list of space-separated tag strings.
-        id_to_index: mapping gallery_db_id -> index in list.
+        List of (GalleryItem, score) sorted by descending score.
+    """
+    all_galleries = get_all_galleries(session)
+    gallery_ids, documents, id_to_index = _build_documents(all_galleries)
+
+    if not documents:
+        logger.warning("No documents for TF-IDF")
+        return []
+
+    seed_indices = [
+        id_to_index[gid] for gid in seed_gallery_ids if gid in id_to_index
+    ]
+    if not seed_indices:
+        logger.warning("No seed galleries found in TF-IDF index")
+        return []
+
+    # Build vocabulary and TF matrix
+    vocab, tf_matrix = _compute_tf(documents)
+    n_docs = len(documents)
+
+    # Compute IDF
+    if tag_index is not None:
+        idf_vec = _compute_hybrid_idf(
+            vocab, tf_matrix, n_docs, tag_index, idf_alpha
+        )
+    else:
+        idf_vec = _compute_local_idf(vocab, tf_matrix, n_docs)
+
+    # TF-IDF matrix
+    tfidf_matrix = tf_matrix * idf_vec
+
+    # Seed vector (mean of seed gallerys TF-IDF)
+    seed_vector = tfidf_matrix[seed_indices].mean(axis=0)
+    seed_vector_2d = np.asarray(seed_vector).reshape(1, -1)
+
+    sim_scores = cosine_similarity(seed_vector_2d, tfidf_matrix).flatten()
+
+    seed_id_set = set(seed_gallery_ids)
+    results: list[tuple[GalleryItem, float]] = []
+
+    for idx, score in enumerate(sim_scores):
+        gid = gallery_ids[idx]
+        if gid in seed_id_set:
+            continue
+        if score <= 0.0:
+            continue
+        gallery = get_gallery_by_id(session, gid)
+        if gallery:
+            results.append((gallery, float(score)))
+
+    results.sort(key=lambda x: x[1], reverse=True)
+    logger.info(f"TF-IDF: {len(results)} recommendations (top_k={top_k})")
+    return results[:top_k]
+
+
+# ------------------------------------------------------------------
+# Internal helpers
+# ------------------------------------------------------------------
+
+
+def _build_documents(
+    galleries: list[GalleryItem],
+) -> tuple[list[int], list[str], dict[int, int]]:
+    """Convert gallery tags into tokenised documents.
+
+    Returns:
+        gallery_ids, documents, id_to_index
     """
     gallery_ids: list[int] = []
     documents: list[str] = []
@@ -35,59 +118,72 @@ def _build_tag_documents(
     return gallery_ids, documents, id_to_index
 
 
-def recommend_tfidf(
-    session: Session,
-    seed_gallery_ids: list[int],
-    top_k: int = 20,
-) -> list[tuple[GalleryItem, float]]:
-    """Recommend galleries using TF-IDF cosine similarity on tags.
+def _compute_tf(
+    documents: list[str],
+) -> tuple[list[str], np.ndarray]:
+    """Build vocabulary and compute raw term-frequency matrix.
 
-    Args:
-        session: database session.
-        seed_gallery_ids: list of internal gallery ids as seeds.
-        top_k: max results to return.
-
-    Returns:
-        List of (GalleryItem, score) sorted by descending score.
+    Returns (vocabulary: list of token strings, tf_matrix: [docs × vocab]).
     """
-    all_galleries = get_all_galleries(session)
-    gallery_ids, documents, id_to_index = _build_tag_documents(all_galleries)
+    vocab_set: dict[str, int] = {}
+    for doc in documents:
+        for token in doc.split():
+            token_l = token.lower()
+            if token_l not in vocab_set:
+                vocab_set[token_l] = len(vocab_set)
 
-    if not documents:
-        logger.warning("No documents for TF-IDF")
-        return []
+    vocab = [""] * len(vocab_set)
+    for token, idx in vocab_set.items():
+        vocab[idx] = token
 
-    vectorizer = TfidfVectorizer(
-        lowercase=True,
-        token_pattern=r"[^\s]+",
-    )
-    tfidf_matrix = vectorizer.fit_transform(documents)
+    tf_matrix = np.zeros((len(documents), len(vocab)), dtype=np.float64)
+    for i, doc in enumerate(documents):
+        for token in doc.split():
+            j = vocab_set[token.lower()]
+            tf_matrix[i, j] += 1.0
 
-    seed_indices = [
-        id_to_index[gid] for gid in seed_gallery_ids if gid in id_to_index
-    ]
+    return vocab, tf_matrix
 
-    if not seed_indices:
-        logger.warning("No seed galleries found in TF-IDF index")
-        return []
 
-    seed_mean = tfidf_matrix[seed_indices].mean(axis=0)  # type: ignore[union-attr]
-    seed_vector = np.asarray(seed_mean)
+def _compute_local_idf(
+    vocab: list[str],
+    tf_matrix: np.ndarray,
+    n_docs: int,
+    smooth: float = 1.0,
+) -> np.ndarray:
+    """Standard local IDF: log((N + 1) / (df + 1))."""
+    df = (tf_matrix > 0).sum(axis=0)
+    idf = np.log((n_docs + smooth) / (df + smooth)) + 1.0
+    return idf
 
-    sim_scores = cosine_similarity(seed_vector, tfidf_matrix).flatten()
 
-    seed_id_set = set(seed_gallery_ids)
-    results: list[tuple[GalleryItem, float]] = []
+def _compute_hybrid_idf(
+    vocab: list[str],
+    tf_matrix: np.ndarray,
+    n_docs: int,
+    tag_index,
+    idf_alpha: float,
+    smooth: float = 1.0,
+) -> np.ndarray:
+    """Mix local IDF with global IDF from tag catalog.
 
-    for idx, score in enumerate(sim_scores):
-        gid = gallery_ids[idx]
-        if gid in seed_id_set:
-            continue
-        if score <= 0:
-            continue
-        gallery = get_gallery_by_id(session, gid)
-        if gallery:
-            results.append((gallery, float(score)))
+    IDF_hybrid = alpha * IDF_local + (1 - alpha) * IDF_global
+    """
+    local_idf = _compute_local_idf(vocab, tf_matrix, n_docs, smooth)
 
-    results.sort(key=lambda x: x[1], reverse=True)
-    return results[:top_k]
+    # Get global IDF for each term in vocabulary
+    vocab_names = list(vocab)
+    global_idf_map = tag_index.compute_idf_map(vocab_names)
+
+    global_idf = np.zeros(len(vocab), dtype=np.float64)
+    for i, token in enumerate(vocab):
+        gidf = global_idf_map.get(token, 1.0)
+        # Cap extreme values
+        global_idf[i] = min(gidf, 10.0)
+
+    # Normalise global IDF to same scale as local
+    if global_idf.max() > 0:
+        global_idf = global_idf / global_idf.max() * local_idf.max()
+
+    hybrid = idf_alpha * local_idf + (1.0 - idf_alpha) * global_idf
+    return hybrid

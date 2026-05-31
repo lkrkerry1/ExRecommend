@@ -2,7 +2,8 @@
 
 import streamlit as st
 
-from ...recommender.tag_discovery import build_tag_url, discover_tags
+from ...recommender.tag_catalog import build_tag_url, load_tag_index
+from ...recommender.tag_discovery import discover_tags
 from ...recommender.tag_stats import recommend_by_tags
 from ...recommender.tfidf import recommend_tfidf
 from ...storage.database import (
@@ -41,7 +42,7 @@ def render_recommend_page() -> None:
 
 
 # ------------------------------------------------------------------
-# Gallery recommendation (existing)
+# Gallery recommendation
 # ------------------------------------------------------------------
 
 
@@ -85,11 +86,18 @@ def _render_gallery_recommend(session) -> None:
         options=_get_all_namespaces(session),
     )
 
+    tag_index = load_tag_index()
+
     st.subheader("3. Results")
 
     with st.spinner("Computing recommendations..."):
         if "TF-IDF" in algo:
-            results = recommend_tfidf(session, seed_ids, top_k=top_k)
+            results = recommend_tfidf(
+                session,
+                seed_ids,
+                top_k=top_k,
+                tag_index=tag_index,
+            )
         else:
             results = recommend_by_tags(
                 session,
@@ -141,12 +149,20 @@ def _render_gallery_recommend(session) -> None:
 
 
 def _render_tag_discovery(session) -> None:
-    st.subheader("Discover New Tags")
+    st.subheader("Discover & Explore Tags")
     st.markdown(
-        "Based on your favorites collection, find tags that frequently "
-        "co-occur with your existing tags but are not yet in your library. "
-        "Click any tag to browse it on ExHentai."
+        "Based on your favorites, discover tags worth exploring. "
+        "Global alias suggestions are shown when the tag catalog is loaded."
     )
+
+    tag_index = load_tag_index()
+    if tag_index is not None:
+        st.success(f"Tag catalog loaded ({len(tag_index._name_index)} tags)")
+    else:
+        st.info(
+            "Tag catalog not available. Run the tag scraper via CLI "
+            "to enable global alias discovery."
+        )
 
     col1, col2 = st.columns(2)
     with col1:
@@ -163,21 +179,27 @@ def _render_tag_discovery(session) -> None:
 
     if st.button("🔍 Discover Tags", type="primary"):
         with st.spinner("Analyzing tag relationships..."):
-            results = discover_tags(session, top_k=top_k, min_freq=min_freq)
+            results = discover_tags(
+                session,
+                top_k=top_k,
+                min_freq=min_freq,
+                tag_index=tag_index,
+            )
 
         if not results:
             st.info(
-                "No new tag candidates found. Try crawling more galleries first."
+                "No tag candidates found. Try crawling more galleries first."
             )
             return
 
         st.markdown(f"**{len(results)}** tag recommendations:")
 
-        for tag, score, related, freq in results:
+        for tag, score, related, freq, suggested in results:
             tag_url = build_tag_url(
                 namespace=tag.namespace or "other", name=tag.name
             )
             with st.container(border=True):
+                # Main tag info
                 col_left, col_right = st.columns([3, 1])
                 with col_left:
                     st.markdown(f"### [{tag.name}]({tag_url})")
@@ -188,7 +210,20 @@ def _render_tag_discovery(session) -> None:
                     )
                     if related:
                         rel_names = ", ".join(f"`{t.name}`" for t in related)
-                        st.caption(f"Related: {rel_names}")
+                        st.caption(f"Co-occurring: {rel_names}")
+
+                    # Global alias suggestions
+                    if suggested:
+                        st.markdown("**🌐 Suggested from wiki:**")
+                        cols = st.columns(min(len(suggested), 4))
+                        for i, sname in enumerate(suggested):
+                            s_url = build_tag_url(
+                                namespace=tag.namespace or "other",
+                                name=sname,
+                            )
+                            with cols[i % len(cols)]:
+                                st.markdown(f"[{sname}]({s_url})")
+
                 with col_right:
                     st.link_button(
                         "Open on ExHentai",
