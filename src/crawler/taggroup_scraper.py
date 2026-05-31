@@ -7,8 +7,8 @@ Usage:
     from src.crawler.taggroup_scraper import scrape_tag_catalog
 """
 
-import re
 import json
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.parse import quote
@@ -80,18 +80,26 @@ def _parse_taggroup_page(html: str) -> list[tuple[str, str, list[str]]]:
     soup = BeautifulSoup(html, "lxml")
     results: list[tuple[str, str, list[str]]] = []
 
-    rows = soup.select("body > table > tbody > tr")
+    rows = soup.select("body > table > tr")
     for row in rows:
         cells = row.select("td")
         if len(cells) < 2:
             continue
 
-        # First td: tag name (link)
-        name_link = cells[0].select_one("a")
+        # Second td: tag name (link) per user selector
+        name_link = cells[1].select_one("a") if len(cells) > 1 else None
+        if name_link is None:
+            # Fallback: search all cells for an <a>
+            for cell in cells:
+                name_link = cell.select_one("a")
+                if name_link:
+                    break
         if name_link is None:
             continue
         name = name_link.get_text(strip=True)
-        namespace = cells[1].get_text(strip=True)
+
+        # First td: namespace
+        namespace = cells[0].get_text(strip=True)
 
         # Remaining cells: aliases
         aliases: list[str] = []
