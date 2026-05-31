@@ -267,33 +267,55 @@ def _save_catalog(catalog: TagCatalog) -> None:
 def sync_user_tag_counts(
     client: ExClient,
     user_tag_names: list[str],
+    user_tag_namespaces: list[str] | None = None,
     catalog_path: Path | None = None,
-) -> int:
-    """Fetch global counts only for tags appearing in the user's collection.
+) -> tuple[int, int]:
+    """Fetch global counts for user tags, adding missing ones to catalog.
 
     Args:
         client: authenticated ExClient.
         user_tag_names: list of tag names from user favorites.
+        user_tag_namespaces: optional list of namespaces (same order).
         catalog_path: path to existing tag_catalog.json.
 
     Returns:
-        Number of tags with counts successfully fetched.
+        (counts_synced, new_tags_added) tuple.
     """
     catalog = load_catalog(catalog_path)
     if catalog is None:
         logger.error("No tag catalog found. Run stage 1 first.")
-        return 0
+        return 0, 0
+
+    ns_list = user_tag_namespaces or ["unknown"] * len(user_tag_names)
+    if len(ns_list) != len(user_tag_names):
+        ns_list = ["unknown"] * len(user_tag_names)
 
     name_to_entry = {t.name.lower(): t for t in catalog.tags}
     pending: list[TagEntry] = []
-    for name in user_tag_names:
+    new_count = 0
+
+    for name, ns in zip(user_tag_names, ns_list):
         entry = name_to_entry.get(name.lower())
-        if entry is not None and entry.global_count is None:
+        if entry is None:
+            # Not in catalog — add it
+            entry = TagEntry(
+                name=name,
+                namespace=ns or "unknown",
+                aliases=[],
+            )
+            catalog.tags.append(entry)
+            name_to_entry[name.lower()] = entry
+            new_count += 1
+
+        if entry.global_count is None:
             pending.append(entry)
+
+    if new_count > 0:
+        logger.info(f"Added {new_count} new tags to catalog")
 
     if not pending:
         logger.info("All user tags already have global counts.")
-        return 0
+        return 0, new_count
 
     total = len(pending)
     logger.info(
@@ -317,9 +339,10 @@ def sync_user_tag_counts(
 
     _save_catalog(catalog)
     logger.info(
-        f"User tag counts synced: {success}/{total} succeeded, catalog saved."
+        f"User tag counts synced: {success}/{total} succeeded, "
+        f"{new_count} new tags added, catalog saved."
     )
-    return success
+    return success, new_count
 
 
 def load_catalog(path: Path | None = None) -> TagCatalog | None:

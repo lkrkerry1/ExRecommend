@@ -167,28 +167,41 @@ def _render_tag_discovery(session) -> None:
             f"{total_with} with counts)"
         )
 
-        # Count user tags missing global counts
+        # Count user tags missing global counts (with namespaces)
         all_galleries = get_all_galleries(session)
-        user_tag_names = list(
-            {tag.name for g in all_galleries for tag in g.tags}
-        )
+        tag_data: dict[str, str] = {}
+        for g in all_galleries:
+            for tag in g.tags:
+                tag_data[tag.name] = tag.namespace or "other"
+        user_tag_names = list(tag_data.keys())
+        user_tag_namespaces = [tag_data[n] for n in user_tag_names]
+
         missing = _count_missing_counts(tag_index, user_tag_names)
-        if missing > 0:
+        catalog_missing = _count_catalog_missing(tag_index, user_tag_names)
+        total_pending = missing + catalog_missing
+
+        if total_pending > 0:
+            label = f"📥 Sync {total_pending} Tag Counts"
+            if catalog_missing > 0:
+                label += f" (+{catalog_missing} new)"
             if st.button(
-                f"📥 Sync {missing} Tag Counts",
-                help=f"Fetch global search counts for {missing} tags "
-                f"in your collection (~{missing * 2}s)",
+                label,
+                help=f"Fetch global search counts for {total_pending} user tags "
+                f"({missing} existing + {catalog_missing} new). "
+                f"~{total_pending * 2}s",
             ):
-                with st.spinner(f"Fetching counts for {missing} tags..."):
+                with st.spinner(f"Fetching counts for {total_pending} tags..."):
                     crawler_client = ExClient()
                     try:
-                        synced = sync_user_tag_counts(
+                        synced, added = sync_user_tag_counts(
                             crawler_client,
                             user_tag_names,
+                            user_tag_namespaces=user_tag_namespaces,
                         )
-                        st.success(
-                            f"Synced {synced} tag counts. Reload to refresh."
-                        )
+                        msg = f"Synced {synced} tag counts."
+                        if added > 0:
+                            msg += f" Added {added} new tags to catalog."
+                        st.success(f"{msg} Reload to refresh.")
                     finally:
                         crawler_client.close()
                     st.rerun()
@@ -314,6 +327,16 @@ def _group_tags(tags: list[Tag]) -> dict[str, list[str]]:
         ns = tag.namespace or "other"
         grouped.setdefault(ns, []).append(tag.name)
     return grouped
+
+
+def _count_catalog_missing(tag_index, user_tag_names: list[str]) -> int:
+    """Count user tags not present at all in the catalog."""
+    name_to_entry = {t.name.lower(): t for t in tag_index._catalog.tags}
+    missing = 0
+    for name in user_tag_names:
+        if name.lower() not in name_to_entry:
+            missing += 1
+    return missing
 
 
 def _catalog_has_counts(tag_index) -> bool:
