@@ -1,8 +1,9 @@
 # ExRecommend
 
-基于 ExHentai Favorites 收藏内容的标签推荐爬虫。
+基于 ExHentai Favorites 收藏内容的标签推荐系统。
 
-从你的 ExHentai 收藏中抓取所有 Gallery 的标签信息，通过 TF-IDF 余弦相似度和 Jaccard 标签共现两种算法，推荐与你喜好相似的 Gallery。
+从你的 ExHentai 收藏中抓取所有 Gallery 的标签信息，通过 TF-IDF 余弦相似度（支持全局 IDF）和 Jaccard 标签共现两种算法推荐相似 Gallery。
+还支持基于**全站标签别名关系**的 Tag 语义发现，帮你找到值得探索的新标签。
 
 ## 技术栈
 
@@ -13,7 +14,7 @@
 | HTTP   | httpx (Cookie 认证)                       |
 | 解析   | BeautifulSoup4 + lxml                     |
 | 存储   | SQLite + SQLAlchemy                       |
-| 推荐   | scikit-learn (TF-IDF + Cosine Similarity) |
+| 推荐   | NumPy + scipy (TF-IDF + Cosine Similarity) |
 | 日志   | loguru                                    |
 
 ## 快速开始
@@ -44,7 +45,21 @@ rate_limit: 2.0
 
 方式二：启动后在 WebUI 的 Config 页面填入。
 
-### 4. 启动
+### 4. （可选）抓取全站标签目录
+
+标签目录用于全局 IDF 加权和别名语义匹配，提升推荐质量：
+
+```bash
+# 阶段 1：抓取标签元数据（~12 次请求，约 30s）
+uv run python -m src.crawler.taggroup_scraper
+
+# 阶段 2：抓取每个标签的全站搜索结果数（按需，约 18min）
+uv run python -m src.crawler.taggroup_scraper --counts
+```
+
+输出文件：`data/tag_catalog.json`（约 5000+ 标签及别名）
+
+### 5. 启动
 
 ```bash
 uv run streamlit run src/main.py
@@ -52,11 +67,13 @@ uv run streamlit run src/main.py
 
 浏览器访问 `http://localhost:8501`
 
-### 5. 使用
+### 6. 使用
 
 1. **Config 页** → 填入 Cookie，点击 Save
-2. **Crawl 页** → 点击 Start Crawl，等待抓取完成
-3. **Recommend 页** → 选择 1-3 个种子 Gallery，选择推荐算法，查看结果
+2. **Crawl 页** → 点击 Start Crawl，等待收藏抓取完成
+3. **Recommend 页** →
+   - **Gallery Recommendations** Tab：选择 1-3 个种子 Gallery，选算法，查看相似推荐
+   - **Tag Discovery** Tab：点击 Discover Tags，发现值得探索的标签（含全局别名推荐）
 
 ## 项目结构
 
@@ -69,20 +86,23 @@ ExRecommend/
 │   ├── main.py                 # Streamlit 入口
 │   ├── crawler/
 │   │   ├── client.py           # HTTP 客户端 (httpx + Cookie)
-│   │   ├── parser.py           # HTML 解析器 (BeautifulSoup)
-│   │   └── pipeline.py         # 爬取流程编排
+│   │   ├── parser.py           # HTML 解析器 (收藏/详情页)
+│   │   ├── pipeline.py         # 收藏爬取流程编排
+│   │   └── taggroup_scraper.py # 全站标签目录爬虫 (taggroup + 搜索频次)
 │   ├── storage/
-│   │   ├── models.py           # ORM 数据模型
+│   │   ├── models.py           # ORM 数据模型 (GalleryItem, Tag)
 │   │   └── database.py         # 数据库 CRUD 操作
 │   ├── recommender/
+│   │   ├── tag_catalog.py      # TagIndex: 别名索引 + 全局 IDF + 语义匹配
+│   │   ├── tag_discovery.py    # Tag 共现探索 + 别名发现
 │   │   ├── tag_stats.py        # Jaccard 标签共现推荐
-│   │   └── tfidf.py            # TF-IDF 余弦相似度推荐
+│   │   └── tfidf.py            # TF-IDF 余弦相似度 + Hybrid IDF
 │   └── ui/
 │       ├── components.py       # 通用 UI 组件
 │       └── pages/
 │           ├── config.py       # Cookie 配置页
 │           ├── crawl.py        # 爬取控制页
-│           └── recommend.py    # 推荐浏览页
+│           └── recommend.py    # 推荐浏览页 (Gallery + Tag Discovery)
 ```
 
 ## 数据模型
@@ -101,12 +121,47 @@ GalleryItem              Tag
 │ favorited_at│  │ vote      │
 │ crawled_at  │  └───────────┘
 └─────────────┘
+
+Tag Catalog (JSON)
+┌──────────────────────┐
+│ tags: [              │
+│   {                  │
+│     name,            │
+│     namespace,       │
+│     aliases: [...],  │
+│     global_count     │
+│   }                  │
+│ ]                    │
+│ groups: [{…}]        │
+└──────────────────────┘
 ```
 
 ## 推荐算法
 
-- **TF-IDF Cosine Similarity**：将所有 Gallery 的标签作为文档，使用 TF-IDF 向量化后计算余弦相似度
-- **Jaccard Tag Overlap**：基于种子 Gallery 与候选 Gallery 的标签集合 Jaccard 系数，可加权
+### Gallery 推荐
+
+| 算法 | 描述 |
+|------|------|
+| **TF-IDF Cosine Similarity** | 将所有 Gallery 的标签作为文档，计算 TF-IDF 向量间余弦相似度。支持混合全局 IDF（α 可调） |
+| **Jaccard Tag Overlap** | 基于种子 Gallery 与候选 Gallery 的标签集合 Jaccard 系数，支持加权 |
+
+### Tag 发现
+
+| 方法 | 描述 |
+|------|------|
+| **共现评分** | Score = co_occurrence_breadth × log(1 + frequency)，评分每个标签的"枢纽价值" |
+| **别名链路** | 基于 taggroup 别名数据，通过共享别名发现语义相关标签（同一 namespace 内） |
+
+### 全局 IDF
+
+当 `data/tag_catalog.json` 可用时，TF-IDF 自动使用 **Hybrid IDF**：
+
+```
+IDF_hybrid = α × IDF_local + (1 - α) × IDF_global
+IDF_global(tag) = log(total / global_search_count(tag))
+```
+
+`global_search_count` 来自 `exhentai.org/?f_search=<TAG>` 的 `"Found N results."`。默认 α = 0.5。
 
 ## 配置项
 
