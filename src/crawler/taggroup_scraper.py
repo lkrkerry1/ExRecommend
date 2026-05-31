@@ -219,6 +219,64 @@ def _save_catalog(catalog: TagCatalog) -> None:
         json.dump(catalog.to_dict(), f, ensure_ascii=False, indent=2)
 
 
+def sync_user_tag_counts(
+    client: ExClient,
+    user_tag_names: list[str],
+    catalog_path: Path | None = None,
+) -> int:
+    """Fetch global counts only for tags appearing in the user's collection.
+
+    Args:
+        client: authenticated ExClient.
+        user_tag_names: list of tag names from user favorites.
+        catalog_path: path to existing tag_catalog.json.
+
+    Returns:
+        Number of tags with counts successfully fetched.
+    """
+    catalog = load_catalog(catalog_path)
+    if catalog is None:
+        logger.error("No tag catalog found. Run stage 1 first.")
+        return 0
+
+    name_to_entry = {t.name.lower(): t for t in catalog.tags}
+    pending: list[TagEntry] = []
+    for name in user_tag_names:
+        entry = name_to_entry.get(name.lower())
+        if entry is not None and entry.global_count is None:
+            pending.append(entry)
+
+    if not pending:
+        logger.info("All user tags already have global counts.")
+        return 0
+
+    total = len(pending)
+    logger.info(
+        f"Fetching counts for {total} user tags "
+        f"(out of {catalog.tag_count} catalog tags)"
+    )
+
+    success = 0
+    for i, tag in enumerate(pending):
+        encoded = quote(f"{tag.namespace}:{tag.name}", safe="")
+        search_url = f"{SEARCH_BASE}/?f_search={encoded}"
+        try:
+            resp = client.get(search_url)
+            count = _parse_search_count(resp.text)
+            tag.global_count = count
+            success += 1
+            if (i + 1) % 20 == 0:
+                logger.info(f"  count progress {i + 1}/{total} ({success} ok)")
+        except Exception as exc:
+            logger.warning(f"  failed count for {tag.name}: {exc}")
+
+    _save_catalog(catalog)
+    logger.info(
+        f"User tag counts synced: {success}/{total} succeeded, catalog saved."
+    )
+    return success
+
+
 def load_catalog(path: Path | None = None) -> TagCatalog | None:
     """Load a previously saved tag catalog from JSON."""
     p = path or CATALOG_PATH

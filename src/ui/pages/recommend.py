@@ -2,6 +2,8 @@
 
 import streamlit as st
 
+from ...crawler.client import ExClient
+from ...crawler.taggroup_scraper import sync_user_tag_counts
 from ...recommender.tag_catalog import build_tag_url, load_tag_index
 from ...recommender.tag_discovery import discover_tags
 from ...recommender.tag_stats import recommend_by_tags
@@ -157,7 +159,42 @@ def _render_tag_discovery(session) -> None:
 
     tag_index = load_tag_index()
     if tag_index is not None:
-        st.success(f"Tag catalog loaded ({len(tag_index._name_index)} tags)")
+        with_catalog = _catalog_has_counts(tag_index)
+        total_with = sum(
+            1 for t in tag_index._catalog.tags if t.global_count is not None
+        )
+        st.success(
+            f"Tag catalog loaded ({len(tag_index._name_index)} tags, "
+            f"{total_with} with counts)"
+        )
+
+        if not with_catalog:
+            # Count user tags missing global counts
+            all_galleries = get_all_galleries(session)
+            user_tag_names = list(
+                {tag.name for g in all_galleries for tag in g.tags}
+            )
+            missing = _count_missing_counts(tag_index, user_tag_names)
+            if missing > 0:
+                if st.button(
+                    f"📥 Sync {missing} Tag Counts",
+                    help=f"Fetch global search counts for {missing} tags "
+                    f"in your collection (~{missing * 2}s)",
+                ):
+                    with st.spinner(f"Fetching counts for {missing} tags..."):
+                        crawler_client = ExClient()
+                        try:
+                            synced = sync_user_tag_counts(
+                                crawler_client,
+                                user_tag_names,
+                            )
+                            st.success(
+                                f"Synced {synced} tag counts. "
+                                f"Reload to refresh."
+                            )
+                        finally:
+                            crawler_client.close()
+                        st.rerun()
     else:
         st.info(
             "Tag catalog not available. Run the tag scraper via CLI "
@@ -280,6 +317,22 @@ def _group_tags(tags: list[Tag]) -> dict[str, list[str]]:
         ns = tag.namespace or "other"
         grouped.setdefault(ns, []).append(tag.name)
     return grouped
+
+
+def _catalog_has_counts(tag_index) -> bool:
+    """Check if any tag in the catalog has a global_count set."""
+    return any(t.global_count is not None for t in tag_index._catalog.tags)
+
+
+def _count_missing_counts(tag_index, user_tag_names: list[str]) -> int:
+    """Count how many user tags lack global_counts in the catalog."""
+    name_to_entry = {t.name.lower(): t for t in tag_index._catalog.tags}
+    missing = 0
+    for name in user_tag_names:
+        entry = name_to_entry.get(name.lower())
+        if entry is not None and entry.global_count is None:
+            missing += 1
+    return missing
 
 
 def _filter_by_namespace(
