@@ -242,7 +242,7 @@ def scrape_tag_catalog(
 
         total = len(tags_to_count)
         for i, tag in enumerate(tags_to_count):
-            encoded = quote(f"{tag.namespace}:{tag.name}", safe="")
+            encoded = quote(tag.name, safe="")
             search_url = f"{SEARCH_BASE}/?f_search={encoded}"
             try:
                 resp = client.get(search_url)
@@ -325,7 +325,7 @@ def sync_user_tag_counts(
 
     success = 0
     for i, tag in enumerate(pending):
-        encoded = quote(f"{tag.namespace}:{tag.name}", safe="")
+        encoded = quote(tag.name, safe="")
         search_url = f"{SEARCH_BASE}/?f_search={encoded}"
         try:
             resp = client.get(search_url)
