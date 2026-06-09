@@ -6,6 +6,44 @@ from datetime import datetime
 from bs4 import BeautifulSoup
 
 GALLERY_LINK_PATTERN = re.compile(r"/g/(\d+)/([a-f0-9]+)/")
+TAG_PREVIEW_SELECTOR = "td.gl3c.glname > a > div:nth-child(2)"
+
+
+def parse_listing_tags(html: str) -> dict[int, list[str]]:
+    """Extract inline preview tags from any gallery listing page.
+
+    Each gallery row has:
+      td.gl3c.glname > a > div:nth-child(2)
+
+    containing comma-separated tag names in a tooltip div.
+
+    Returns dict mapping gid → [tag_name, ...].
+    """
+    soup = BeautifulSoup(html, "lxml")
+    rows = soup.select("tr")
+    result: dict[int, list[str]] = {}
+
+    for row in rows:
+        tag_divs = row.select(TAG_PREVIEW_SELECTOR)
+        for div in tag_divs:
+            # Tag div text is like "tag1, tag2, tag3"
+            text = div.get_text(strip=True)
+            if not text:
+                continue
+            # Find the parent <a> to extract GID
+            link = div.find_parent("a")
+            if link is None:
+                continue
+            href = str(link.get("href", ""))
+            match = GALLERY_LINK_PATTERN.search(href)
+            if match is None:
+                continue
+            gid = int(match.group(1))
+            tags = [t.strip() for t in text.split(",") if t.strip()]
+            if tags:
+                result[gid] = tags
+
+    return result
 
 
 def get_next_page_url(html: str) -> str | None:
