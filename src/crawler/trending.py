@@ -13,6 +13,7 @@ from .parser import (
     get_next_page_url,
     parse_favorites_page,
     parse_listing_tags,
+    parse_listing_titles,
 )
 
 POPULAR_URL = "https://exhentai.org/popular"
@@ -94,8 +95,9 @@ class TrendingScraper:
 
             # Parse gallery links
             galleries = parse_favorites_page(resp.text)
-            # Parse inline tag previews
+            # Parse inline tag previews and titles
             inline_tags = parse_listing_tags(resp.text)
+            inline_titles = parse_listing_titles(resp.text)
 
             for gid, token, url in galleries:
                 if gid in seen:
@@ -106,6 +108,7 @@ class TrendingScraper:
                         gid=gid,
                         token=token,
                         url=url,
+                        title=inline_titles.get(gid, ""),
                         tags=inline_tags.get(gid, []),
                         rank=len(results) + 1,
                     )

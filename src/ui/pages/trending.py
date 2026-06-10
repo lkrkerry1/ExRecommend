@@ -99,7 +99,8 @@ def render_trending_page() -> None:
             with st.container(border=True):
                 col1, col2 = st.columns([3, 1])
                 with col1:
-                    st.markdown(f"### [{tg.gid}]({gallery_url})")
+                    display_title = tg.title or f"Gallery #{tg.gid}"
+                    st.markdown(f"### [{display_title}]({gallery_url})")
                     st.caption(
                         f"Rank #{tg.rank} | "
                         f"Score: {score:.4f} | "
@@ -177,7 +178,7 @@ def _score_trending_galleries(
         tg_norm = math.sqrt(sum(v * v for v in tag_vec.values())) or 1.0
         sim = dot / (user_norm * tg_norm)
 
-        if sim > 0.001:
+        if sim > 0.0:
             scored.append((tg, sim))
 
     scored.sort(key=lambda x: x[1], reverse=True)

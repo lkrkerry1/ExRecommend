@@ -7,6 +7,7 @@ from bs4 import BeautifulSoup
 
 GALLERY_LINK_PATTERN = re.compile(r"/g/(\d+)/([a-f0-9]+)/")
 TAG_PREVIEW_SELECTOR = "td.gl3c.glname > a > div:nth-child(2)"
+TITLE_SELECTOR = "td.gl3c.glname > a > div.glink"
 
 
 def parse_listing_tags(html: str) -> dict[int, list[str]]:
@@ -42,6 +43,36 @@ def parse_listing_tags(html: str) -> dict[int, list[str]]:
             tags = [t.strip() for t in text.split(",") if t.strip()]
             if tags:
                 result[gid] = tags
+
+    return result
+
+
+def parse_listing_titles(html: str) -> dict[int, str]:
+    """Extract gallery titles from a listing page.
+
+    Selector: td.gl3c.glname > a > div.glink
+
+    Returns dict mapping gid → title.
+    """
+    soup = BeautifulSoup(html, "lxml")
+    rows = soup.select("tr")
+    result: dict[int, str] = {}
+
+    for row in rows:
+        title_divs = row.select(TITLE_SELECTOR)
+        for div in title_divs:
+            text = div.get_text(strip=True)
+            if not text:
+                continue
+            link = div.find_parent("a")
+            if link is None:
+                continue
+            href = str(link.get("href", ""))
+            match = GALLERY_LINK_PATTERN.search(href)
+            if match is None:
+                continue
+            gid = int(match.group(1))
+            result[gid] = text
 
     return result
 
