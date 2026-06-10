@@ -40,7 +40,15 @@ def parse_listing_tags(html: str) -> dict[int, list[str]]:
             if match is None:
                 continue
             gid = int(match.group(1))
-            tags = [t.strip() for t in text.split(",") if t.strip()]
+            tags: list[str] = []
+            for t in text.split(","):
+                t = t.strip()
+                if not t:
+                    continue
+                # Strip "namespace:" prefix (e.g. "female:big breasts")
+                if ":" in t:
+                    t = t.split(":", 1)[1]
+                tags.append(t)
             if tags:
                 result[gid] = tags
 
