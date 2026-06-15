@@ -11,9 +11,13 @@ from loguru import logger
 from .client import ExClient
 from .parser import (
     get_next_page_url,
+    get_next_page_url_toplist,
     parse_favorites_page,
     parse_listing_tags,
     parse_listing_titles,
+    parse_toplist_galleries,
+    parse_toplist_tags,
+    parse_toplist_titles,
 )
 
 POPULAR_URL = "https://exhentai.org/popular"
@@ -81,6 +85,7 @@ class TrendingScraper:
         results: list[TrendingGallery] = []
         seen: set[int] = set()
         next_url: str | None = base_url
+        is_toplist = "toplist" in source
 
         for page_i in range(pages):
             if next_url is None:
@@ -93,11 +98,16 @@ class TrendingScraper:
                 logger.error(f"Failed to fetch {source} page {page_i}: {exc}")
                 break
 
-            # Parse gallery links
-            galleries = parse_favorites_page(resp.text)
-            # Parse inline tag previews and titles
-            inline_tags = parse_listing_tags(resp.text)
-            inline_titles = parse_listing_titles(resp.text)
+            if is_toplist:
+                galleries = parse_toplist_galleries(resp.text)
+                inline_tags = parse_toplist_tags(resp.text)
+                inline_titles = parse_toplist_titles(resp.text)
+                next_url = get_next_page_url_toplist(resp.text)
+            else:
+                galleries = parse_favorites_page(resp.text)
+                inline_tags = parse_listing_tags(resp.text)
+                inline_titles = parse_listing_titles(resp.text)
+                next_url = get_next_page_url(resp.text)
 
             for gid, token, url in galleries:
                 if gid in seen:
@@ -113,8 +123,6 @@ class TrendingScraper:
                         rank=len(results) + 1,
                     )
                 )
-
-            next_url = get_next_page_url(resp.text)
 
         logger.info(
             f"Scraped {source}: {len(results)} galleries "

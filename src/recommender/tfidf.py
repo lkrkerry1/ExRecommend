@@ -4,8 +4,6 @@ Supports optional global IDF weighting via TagIndex
 for better tag discrimination.
 """
 
-import math
-
 import numpy as np
 from loguru import logger
 from sklearn.metrics.pairwise import cosine_similarity

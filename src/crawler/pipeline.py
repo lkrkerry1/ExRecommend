@@ -130,6 +130,12 @@ class CrawlPipeline:
             thumbnail_url=detail.get("thumbnail_url"),
             posted_date=detail.get("posted_date"),
             favorited_at=detail.get("favorited_at"),
+            rating=detail.get("rating"),
+            favcount=detail.get("favcount"),
+            filecount=detail.get("filecount"),
+            filesize=detail.get("filesize"),
+            uploader=detail.get("uploader"),
+            language=detail.get("language"),
         )
 
         for name, namespace, vote in detail.get("tags", []):

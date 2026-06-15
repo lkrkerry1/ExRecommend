@@ -56,6 +56,12 @@ def upsert_gallery(
     thumbnail_url: str | None = None,
     posted_date: datetime | None = None,
     favorited_at: datetime | None = None,
+    rating: float | None = None,
+    favcount: int | None = None,
+    filecount: int | None = None,
+    filesize: str | None = None,
+    uploader: str | None = None,
+    language: str | None = None,
 ) -> GalleryItem:
     """Insert or update a gallery item (matched by url)."""
     stmt = select(GalleryItem).where(GalleryItem.url == url)
@@ -70,6 +76,12 @@ def upsert_gallery(
             thumbnail_url=thumbnail_url,
             posted_date=posted_date,
             favorited_at=favorited_at,
+            rating=rating,
+            favcount=favcount,
+            filecount=filecount,
+            filesize=filesize,
+            uploader=uploader,
+            language=language,
         )
         session.add(gallery)
         session.flush()
@@ -84,6 +96,18 @@ def upsert_gallery(
             gallery.posted_date = posted_date
         if favorited_at:
             gallery.favorited_at = favorited_at
+        if rating is not None:
+            gallery.rating = rating
+        if favcount is not None:
+            gallery.favcount = favcount
+        if filecount is not None:
+            gallery.filecount = filecount
+        if filesize is not None:
+            gallery.filesize = filesize
+        if uploader is not None:
+            gallery.uploader = uploader
+        if language is not None:
+            gallery.language = language
         session.flush()
     return gallery
 

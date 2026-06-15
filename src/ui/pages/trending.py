@@ -3,8 +3,7 @@
 import streamlit as st
 
 from ...crawler.client import ExClient
-from ...crawler.trending import TOPLIST_TIMES, TrendingScraper
-from ...recommender.tfidf import recommend_tfidf
+from ...crawler.trending import TrendingScraper
 from ...storage.database import count_all_galleries, get_session
 from ..components import init_app
 

@@ -2,6 +2,7 @@
 
 import re
 from datetime import datetime
+from typing import Any
 
 from bs4 import BeautifulSoup
 
@@ -11,7 +12,7 @@ TITLE_SELECTOR = "td.gl3c.glname > a > div.glink"
 
 
 def parse_listing_tags(html: str) -> dict[int, list[str]]:
-    """Extract inline preview tags from any gallery listing page.
+    """Extract inline preview tags from favorites/popular listing page.
 
     Each gallery row has:
       td.gl3c.glname > a > div:nth-child(2)
@@ -56,7 +57,7 @@ def parse_listing_tags(html: str) -> dict[int, list[str]]:
 
 
 def parse_listing_titles(html: str) -> dict[int, str]:
-    """Extract gallery titles from a listing page.
+    """Extract gallery titles from a favorites/popular listing page.
 
     Selector: td.gl3c.glname > a > div.glink
 
@@ -83,6 +84,149 @@ def parse_listing_titles(html: str) -> dict[int, str]:
             result[gid] = text
 
     return result
+
+
+def parse_toplist_tags(html: str) -> dict[int, list[str]]:
+    """Extract inline preview tags from a toplist page.
+
+    Toplist uses div.itd containers instead of table rows.
+    Tag preview divs are inside div.itd > a links.
+
+    Returns dict mapping gid → [tag_name, ...].
+    """
+    soup = BeautifulSoup(html, "lxml")
+    result: dict[int, list[str]] = {}
+
+    # Toplist galleries are in div.itd containers
+    for itd in soup.select("div.itd"):
+        # Find all gallery links within this itd
+        for link in itd.select("a[href]"):
+            href = str(link.get("href", ""))
+            match = GALLERY_LINK_PATTERN.search(href)
+            if match is None:
+                continue
+            gid = int(match.group(1))
+            # Look for tag preview divs within this link
+            tag_divs = link.select("div")
+            tag_texts: list[str] = []
+            for div in tag_divs:
+                text = div.get_text(strip=True)
+                if text and "," in text:
+                    # Tag preview divs contain comma-separated tags
+                    tag_texts.append(text)
+                    break  # take the first comma-separated div
+            if tag_texts:
+                tags: list[str] = []
+                for t in tag_texts[0].split(","):
+                    t = t.strip()
+                    if not t:
+                        continue
+                    if ":" in t:
+                        t = t.split(":", 1)[1]
+                    tags.append(t)
+                if tags:
+                    result[gid] = tags
+
+    return result
+
+
+def parse_toplist_titles(html: str) -> dict[int, str]:
+    """Extract gallery titles from a toplist page.
+
+    Toplist uses div.itd containers with title text in
+    div.id3 > a or similar.
+
+    Returns dict mapping gid → title.
+    """
+    soup = BeautifulSoup(html, "lxml")
+    result: dict[int, str] = {}
+
+    for itd in soup.select("div.itd"):
+        # Find the main gallery link in div.id3
+        id3 = itd.select_one("div.id3")
+        if id3 is None:
+            continue
+        link = id3.select_one("a[href]")
+        if link is None:
+            continue
+        href = str(link.get("href", ""))
+        match = GALLERY_LINK_PATTERN.search(href)
+        if match is None:
+            continue
+        gid = int(match.group(1))
+        # Title text: take all text from the link, excluding
+        # nested div children (those are tag previews)
+        title_text = ""
+        for child in link.children:
+            if isinstance(child, str):
+                title_text += child.strip()
+            # skip Tag elements (div children are tag previews)
+        if not title_text:
+            title_text = link.get_text(strip=True)
+            # Try to strip tag text after the title
+            for div in link.select("div"):
+                div_text = div.get_text(strip=True)
+                if div_text and title_text.endswith(div_text):
+                    title_text = title_text[: -len(div_text)].strip()
+                    break
+        if title_text:
+            result[gid] = title_text
+
+    return result
+
+
+def parse_toplist_galleries(html: str) -> list[tuple[int, str, str]]:
+    """Extract gallery links from a toplist page.
+
+    Toplist uses div.itd containers. Links match the same
+    GALLERY_LINK_PATTERN format.
+
+    Returns list of (gid, token, url) tuples in rank order.
+    """
+    soup = BeautifulSoup(html, "lxml")
+    galleries: list[tuple[int, str, str]] = []
+    seen: set[tuple[int, str]] = set()
+
+    for itd in soup.select("div.itd"):
+        for link in itd.select("a[href]"):
+            href = str(link.get("href", ""))
+            match = GALLERY_LINK_PATTERN.search(href)
+            if match:
+                gid = int(match.group(1))
+                token = match.group(2)
+                key = (gid, token)
+                if key not in seen:
+                    seen.add(key)
+                    url = f"https://exhentai.org/g/{gid}/{token}/"
+                    galleries.append((gid, token, url))
+
+    return galleries
+
+
+def get_next_page_url_toplist(html: str) -> str | None:
+    """Extract 'next page' URL from a toplist page.
+
+    Toplist may use a different pager structure than favorites.
+    Tries #unext first, then falls back to link text matching.
+    """
+    soup = BeautifulSoup(html, "lxml")
+    next_link = soup.select_one("#unext")
+    if next_link is None:
+        # Try finding a link with ▶ or > or Next text
+        for a in soup.select("a[href]"):
+            text = a.get_text(strip=True)
+            if text in ("▶", ">", "Next", "»"):
+                next_link = a
+                break
+    if next_link is None:
+        return None
+    href = next_link.get("href")
+    if href is None:
+        return None
+    href = str(href)
+    if href.startswith("/"):
+        return f"https://exhentai.org{href}"
+    return href
 
 
 def get_next_page_url(html: str) -> str | None:
@@ -135,7 +279,8 @@ def parse_gallery_detail(html: str, url: str) -> dict | None:
 
     Returns dict with keys:
         gid, token, title, category, thumbnail_url,
-        posted_date, favorited_at, tags
+        posted_date, favorited_at, tags, rating, favcount,
+        filecount, filesize, uploader, language
     """
     soup = BeautifulSoup(html, "lxml")
 
@@ -158,30 +303,19 @@ def parse_gallery_detail(html: str, url: str) -> dict | None:
     gid = int(match.group(1))
     token = match.group(2)
 
-    # --- Posted date ---
-    posted_date: datetime | None = None
-    for td in soup.select("#gdd td.gdt2"):
-        text = td.get_text(strip=True)
-        # ExHentai date format example: 2024-12-25 14:30
-        try:
-            posted_date = datetime.strptime(text, "%Y-%m-%d %H:%M")
-            break
-        except ValueError:
-            continue
+    # --- GDD table: parse label/value rows ---
+    gdd_data = _parse_gdd_table(soup)
 
-    # --- Favorited time ---
-    favorited_at: datetime | None = None
-    for div in soup.select("#fav > div"):
-        span = div.find("span")
-        if span and "Favorited:" in span.get_text():
-            # Text like "Favorited: 2024-12-26 10:00"
-            raw = span.get_text(strip=True)
-            date_str = raw.replace("Favorited:", "").strip()
-            try:
-                favorited_at = datetime.strptime(date_str, "%Y-%m-%d %H:%M")
-            except ValueError:
-                pass
-            break
+    posted_date = gdd_data.get("posted")
+    favorited_at = gdd_data.get("favorited_at")
+    rating = gdd_data.get("rating")
+    favcount = gdd_data.get("favcount")
+    filecount = gdd_data.get("filecount")
+    filesize = gdd_data.get("filesize")
+    language = gdd_data.get("language")
+    uploader = gdd_data.get("uploader")
+    if uploader is None:
+        uploader = _parse_uploader(soup)
 
     # --- Tags ---
     tags: list[tuple[str, str, int]] = []
@@ -216,4 +350,108 @@ def parse_gallery_detail(html: str, url: str) -> dict | None:
         "posted_date": posted_date,
         "favorited_at": favorited_at,
         "tags": tags,
+        "rating": rating,
+        "favcount": favcount,
+        "filecount": filecount,
+        "filesize": filesize,
+        "uploader": uploader,
+        "language": language,
     }
+
+
+def _parse_gdd_table(soup: BeautifulSoup) -> dict[str, Any]:
+    """Parse the #gdd info table into a dict of typed values."""
+    result: dict[str, Any] = {}
+
+    rows = soup.select("#gdd tr")
+    for row in rows:
+        gdt1 = row.select_one("td.gdt1")
+        gdt2 = row.select_one("td.gdt2")
+        if not gdt1 or not gdt2:
+            continue
+        label = gdt1.get_text(strip=True).rstrip(":").lower()
+        value = gdt2.get_text(strip=True)
+
+        if label == "posted":
+            try:
+                result["posted"] = datetime.strptime(
+                    value, "%Y-%m-%d %H:%M"
+                )
+            except ValueError:
+                pass
+        elif label == "language":
+            result["language"] = value
+        elif label == "file size":
+            result["filesize"] = value
+        elif label == "length":
+            try:
+                result["filecount"] = int(
+                    value.replace("pages", "").strip()
+                )
+            except ValueError:
+                pass
+        elif label == "favorited":
+            _parse_favorited_gdd(value, soup, result)
+        elif label == "rating":
+            try:
+                result["rating"] = float(value)
+            except ValueError:
+                pass
+        elif label in ("uploader", "posted by"):
+            result["uploader"] = value
+
+    return result
+
+
+def _parse_favorited_gdd(
+    value: str, soup: BeautifulSoup, result: dict[str, Any]
+) -> None:
+    """Extract favcount and fav date from the Favorited row."""
+    import re as _re
+
+    count_match = _re.search(r"(\d+)\s*times?", value)
+    if count_match:
+        result["favcount"] = int(count_match.group(1))
+
+    # Try to extract favorited date from #fav div first
+    fav_at = _parse_favorited_time(soup)
+    if fav_at is None:
+        # Fallback: try to find date in the same row
+        date_match = _re.search(
+            r"(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})", value
+        )
+        if date_match:
+            try:
+                fav_at = datetime.strptime(
+                    date_match.group(1), "%Y-%m-%d %H:%M"
+                )
+            except ValueError:
+                pass
+    if fav_at is not None:
+        result["favorited_at"] = fav_at
+
+
+def _parse_favorited_time(soup: BeautifulSoup) -> datetime | None:
+    """Extract favorited time from #fav div."""
+    for div in soup.select("#fav > div"):
+        span = div.find("span")
+        if span and "Favorited:" in span.get_text():
+            raw = span.get_text(strip=True)
+            date_str = raw.replace("Favorited:", "").strip()
+            try:
+                return datetime.strptime(date_str, "%Y-%m-%d %H:%M")
+            except ValueError:
+                pass
+            break
+    return None
+
+
+def _parse_uploader(soup: BeautifulSoup) -> str | None:
+    """Extract uploader name from #gdn link."""
+    gdn = soup.select_one("#gdn")
+    if gdn is None:
+        return None
+    link = gdn.select_one("a[href]")
+    if link is None:
+        return None
+    return link.get_text(strip=True) or None

@@ -5,6 +5,7 @@ import streamlit as st
 from ...crawler.client import ExClient
 from ...crawler.search import SearchEngine
 from ...crawler.taggroup_scraper import sync_user_tag_counts
+from ...recommender.preference import PreferenceAnalyzer
 from ...recommender.tag_catalog import build_tag_url, load_tag_index
 from ...recommender.tag_discovery import discover_tags
 from ...recommender.tag_stats import recommend_by_tags
@@ -51,6 +52,8 @@ def render_recommend_page() -> None:
 
 def _render_gallery_recommend(session) -> None:
     all_galleries = get_all_galleries(session)
+
+    _render_preference_profile(session)
 
     st.subheader("1. Select Seed Galleries")
     gallery_options = {f"[{g.gid}] {g.title}": g.id for g in all_galleries}
@@ -310,6 +313,85 @@ def _render_tag_discovery(session) -> None:
 # ------------------------------------------------------------------
 # Shared helpers
 # ------------------------------------------------------------------
+
+
+def _render_preference_profile(session) -> None:
+    """Render a collapsible user preference profile section."""
+    analyzer = PreferenceAnalyzer(top_n=10)
+    profile = analyzer.build_profile(session)
+
+    if not profile.has_data:
+        return
+
+    with st.expander("📊 Your Preference Profile", expanded=False):
+        col1, col2, col3, col4 = st.columns(4)
+        with col1:
+            st.metric("Galleries", profile.total_galleries)
+        with col2:
+            st.metric("Unique Tags", profile.total_unique_tags)
+        with col3:
+            st.metric(
+                "Date Range",
+                (
+                    f"{profile.oldest_favorite.strftime('%Y-%m')}"
+                    if profile.oldest_favorite
+                    else "—"
+                ),
+            )
+        with col4:
+            st.metric(
+                "Top Category",
+                profile.top_categories[0][0] if profile.top_categories else "—",
+            )
+
+        st.divider()
+
+        tab_a, tab_p, tab_c, tab_cat = st.tabs(
+            ["🎨 Artists", "📖 Parodies", "👤 Characters", "📂 Categories"]
+        )
+
+        with tab_a:
+            if profile.top_artists:
+                _render_tag_bar(profile.top_artists)
+            else:
+                st.caption("No artist data yet.")
+
+        with tab_p:
+            if profile.top_parodies:
+                _render_tag_bar(profile.top_parodies)
+            else:
+                st.caption("No parody data yet.")
+
+        with tab_c:
+            if profile.top_characters:
+                _render_tag_bar(profile.top_characters)
+            else:
+                st.caption("No character data yet.")
+
+        with tab_cat:
+            if profile.top_categories:
+                _render_tag_bar(profile.top_categories)
+            else:
+                st.caption("No category data yet.")
+
+
+def _render_tag_bar(items: list[tuple[str, int]]) -> None:
+    """Render a simple bar chart for tag/category counts."""
+    import altair as alt
+    import pandas as pd
+
+    df = pd.DataFrame(items, columns=["name", "count"])
+    chart = (
+        alt.Chart(df)
+        .mark_bar()
+        .encode(
+            x=alt.X("count:Q", title="Count"),
+            y=alt.Y("name:N", title=None, sort="-x"),
+            tooltip=["name", "count"],
+        )
+        .properties(height=max(120, len(df) * 22))
+    )
+    st.altair_chart(chart, use_container_width=True)
 
 
 def _show_all_galleries(galleries: list[GalleryItem]) -> None:

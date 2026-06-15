@@ -1,1 +1,0 @@
-[fix] ensure ExClient loads config on init and resets HTTP client after cookie save

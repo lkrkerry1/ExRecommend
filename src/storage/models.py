@@ -51,6 +51,20 @@ class GalleryItem(Base):
     favorited_at: Mapped[datetime | None] = mapped_column(nullable=True)
     crawled_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
 
+    # --- Community / quality metadata (added in v2) ---
+    rating: Mapped[float | None] = mapped_column(nullable=True)
+    favcount: Mapped[int | None] = mapped_column(nullable=True)
+    filecount: Mapped[int | None] = mapped_column(nullable=True)
+    filesize: Mapped[str | None] = mapped_column(
+        String(32), nullable=True
+    )
+    uploader: Mapped[str | None] = mapped_column(
+        String(128), nullable=True
+    )
+    language: Mapped[str | None] = mapped_column(
+        String(64), nullable=True
+    )
+
     tags: Mapped[list["Tag"]] = relationship(
         "Tag",
         secondary=gallery_tag_table,
