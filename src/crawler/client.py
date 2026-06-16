@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 import yaml
+from bs4 import BeautifulSoup
 from loguru import logger
 
 DEFAULT_CONFIG_PATH = "config.yaml"
@@ -25,6 +26,7 @@ class ExClient:
         self._config: dict[str, Any] = {}
         self._client: httpx.Client | None = None
         self._rate_limit: float = 2.0
+        self._auth_checked: bool = False
         self._load_config()
 
     @property
@@ -64,6 +66,70 @@ class ExClient:
         logger.info("ExHentai HTTP client initialized")
         return client
 
+    @staticmethod
+    def is_auth_error(resp: httpx.Response) -> bool:
+        """Detect if a response indicates auth failure.
+
+        ExHentai sets igneous to "yay" when authentication fails
+        (invalid/expired cookies). Also detects blank pages with
+        no meaningful content.
+        """
+        igneous = resp.cookies.get("igneous", "")
+        if igneous == "yay":
+            return True
+        text = resp.text.strip()
+        if len(text) < 500:
+            return True
+        soup = BeautifulSoup(text, "lxml")
+        if not soup.select("a[href]"):
+            return True
+        return False
+
+    def _ensure_auth(self) -> None:
+        """Verify auth and auto-generate igneous cookie if needed.
+
+        ExHentai sets igneous=<hash> for valid sessions and
+        igneous="yay" when authentication fails. This method
+        requests the homepage to trigger cookie generation
+        and persists a valid igneous to config.
+        """
+        cookies = self._config.get("cookies", {})
+        if not cookies.get("ipb_member_id") or not cookies.get(
+            "ipb_pass_hash"
+        ):
+            return
+
+        existing = cookies.get("igneous", "")
+        if existing and existing != "yay":
+            return  # already have a valid igneous
+
+        logger.info("Checking ExHentai auth (requesting homepage)...")
+        try:
+            resp = self.client.get(BASE_URL + "/")
+            jar_igneous = self.client.cookies.get("igneous", "")
+
+            if jar_igneous == "yay":
+                logger.warning(
+                    "ExHentai auth failed (igneous=yay) — "
+                    "ipb_member_id or ipb_pass_hash is invalid/expired. "
+                    "Re-enter cookies in the Config page."
+                )
+            elif jar_igneous:
+                cookies["igneous"] = jar_igneous
+                self.save_cookies_to_config(cookies)
+                logger.info("igneous cookie generated and saved to config")
+            elif self.is_auth_error(resp):
+                logger.warning(
+                    "ExHentai returned a blank page — "
+                    "cookies may be invalid or expired. "
+                    "Re-enter cookies in Config page."
+                )
+        except Exception as exc:
+            logger.warning(
+                f"Auth check request failed: {exc}. "
+                f"The actual crawl may still work if cookies are valid."
+            )
+
     def save_cookies_to_config(self, cookies_dict: dict[str, str]) -> None:
         """Persist cookies dict into config.yaml."""
         self._config["cookies"] = cookies_dict
@@ -83,6 +149,7 @@ class ExClient:
 
     def get(self, url: str, **kwargs: Any) -> httpx.Response:
         """GET with rate limiting."""
+        self._maybe_check_auth()
         self.rate_limit()
         logger.debug(f"GET {url}")
         resp = self.client.get(url, **kwargs)
@@ -93,11 +160,18 @@ class ExClient:
         self, url: str, json_data: dict, **kwargs: Any
     ) -> httpx.Response:
         """POST JSON with rate limiting and cookie auth."""
+        self._maybe_check_auth()
         self.rate_limit()
         logger.debug(f"POST {url}")
         resp = self.client.post(url, json=json_data, **kwargs)
         resp.raise_for_status()
         return resp
+
+    def _maybe_check_auth(self) -> None:
+        """Trigger igneous auto-generation on first request."""
+        if not self._auth_checked:
+            self._auth_checked = True
+            self._ensure_auth()
 
     def get_page(self, path: str, **kwargs: Any) -> httpx.Response:
         """GET a page relative to BASE_URL."""
@@ -107,6 +181,7 @@ class ExClient:
     def reload(self) -> None:
         """Close and reset the client so it picks up latest config."""
         self.close()
+        self._auth_checked = False
         self._load_config()
 
     def close(self) -> None:
