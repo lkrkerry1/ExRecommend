@@ -14,7 +14,8 @@
 | HTTP   | httpx (Cookie 认证)                       |
 | 解析   | BeautifulSoup4 + lxml                     |
 | 存储   | SQLite + SQLAlchemy                       |
-| 推荐   | NumPy + scipy (TF-IDF + Cosine Similarity) |
+| 推荐   | NumPy + scikit-learn (TF-IDF + Cosine Similarity) |
+| 测试   | pytest                                     |
 | 日志   | loguru                                    |
 
 ## 快速开始
@@ -23,6 +24,12 @@
 
 ```bash
 uv sync
+
+# 代码检查
+uv run ruff check src/
+
+# 单元测试
+uv run pytest tests/ -v
 ```
 
 ### 2. 获取 ExHentai Cookies
@@ -71,9 +78,10 @@ uv run streamlit run src/main.py
 
 1. **Config 页** → 填入 Cookie，点击 Save
 2. **Crawl 页** → 点击 Start Crawl，等待收藏抓取完成
-3. **Recommend 页** →
+3. **Trending 页** → 抓取 Popular / Toplist 热门画廊，自动与你收藏的相似度评分
+4. **Recommend 页** →
    - **Gallery Recommendations** Tab：选择 1-3 个种子 Gallery，选算法，查看相似推荐
-   - **Tag Discovery** Tab：点击 Discover Tags，发现值得探索的标签（含全局别名推荐）
+   - **Tag Discovery** Tab：点击 Discover Tags，发现值得探索的标签
 
 ## 项目结构
 
@@ -85,9 +93,12 @@ ExRecommend/
 ├── src/
 │   ├── main.py                 # Streamlit 入口
 │   ├── crawler/
+│   │   ├── api.py              # ExApi: api.php 批量查询接口
 │   │   ├── client.py           # HTTP 客户端 (httpx + Cookie)
-│   │   ├── parser.py           # HTML 解析器 (收藏/详情页)
+│   │   ├── parser.py           # HTML 解析器 (收藏/详情/排行榜)
 │   │   ├── pipeline.py         # 收藏爬取流程编排
+│   │   ├── search.py           # 搜索 + 持久化存储
+│   │   ├── trending.py         # 热门/排行榜爬取 (Popular + Toplist)
 │   │   └── taggroup_scraper.py # 全站标签目录爬虫 (taggroup + 搜索频次)
 │   ├── storage/
 │   │   ├── models.py           # ORM 数据模型 (GalleryItem, Tag)
@@ -102,7 +113,14 @@ ExRecommend/
 │       └── pages/
 │           ├── config.py       # Cookie 配置页
 │           ├── crawl.py        # 爬取控制页
-│           └── recommend.py    # 推荐浏览页 (Gallery + Tag Discovery)
+│           ├── recommend.py    # 推荐浏览页 (Gallery + Tag Discovery)
+│           └── trending.py     # 热门/排行榜浏览页
+└── tests/
+    ├── conftest.py             # 测试夹具 (内存 SQLite)
+    ├── test_database.py        # 数据库 CRUD 测试
+    ├── test_tag_discovery.py   # 标签发现测试
+    ├── test_tag_stats.py       # Jaccard 推荐测试
+    └── test_tfidf.py           # TF-IDF 推荐测试
 ```
 
 ## 数据模型
@@ -117,9 +135,16 @@ GalleryItem              Tag
 │ category    │  GalleryTag
 │ thumbnail   │  ┌───────────┐
 │ url         │  │ gallery_id│
-│ posted_date │  │ tag_id    │
-│ favorited_at│  │ vote      │
-│ crawled_at  │  └───────────┘
+│ seed_url    │  │ tag_id    │
+│ rating      │  │ vote      │
+│ favcount    │  └───────────┘
+│ filecount   │
+│ filesize    │
+│ uploader    │
+│ language    │
+│ posted_date │
+│ favorited_at│
+│ crawled_at  │
 └─────────────┘
 
 Tag Catalog (JSON)
@@ -143,7 +168,8 @@ Tag Catalog (JSON)
 | 算法 | 描述 |
 |------|------|
 | **TF-IDF Cosine Similarity** | 将所有 Gallery 的标签作为文档，计算 TF-IDF 向量间余弦相似度。支持混合全局 IDF（α 可调） |
-| **Jaccard Tag Overlap** | 基于种子 Gallery 与候选 Gallery 的标签集合 Jaccard 系数，支持加权 |
+| **Jaccard Tag Overlap** | 基于种子 Gallery 与候选 Gallery 的标签集合 Jaccard 系数，支持加权（基于投票值） |
+| **Trending Score** | 热门/排行榜 Gallery 与你的收藏进行 TF-IDF 余弦相似度评分 |
 
 ### Tag 发现
 
