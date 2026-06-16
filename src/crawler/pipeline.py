@@ -5,7 +5,11 @@ from collections.abc import Callable
 from loguru import logger
 from sqlalchemy.orm import Session
 
-from ..storage.database import init_db, store_gallery_detail
+from ..storage.database import (
+    get_known_gids,
+    init_db,
+    store_gallery_detail,
+)
 from .api import ExApi
 from .client import ExClient
 from .parser import (
@@ -84,10 +88,29 @@ class CrawlPipeline:
                 self._diagnose_empty_page(resp)
                 break
 
-            logger.info(f"Page {page_count}: found {len(galleries)} galleries")
+            # Incremental: filter out already-known galleries
+            known_gids = get_known_gids(self._session)
+            new_galleries = [
+                (gid, token, url)
+                for gid, token, url in galleries
+                if gid not in known_gids
+            ]
+            skipped = len(galleries) - len(new_galleries)
+
+            logger.info(
+                f"Page {page_count}: {len(galleries)} galleries "
+                f"({len(new_galleries)} new, {skipped} skipped)"
+            )
+
+            if not new_galleries:
+                logger.info(
+                    f"All galleries on page {page_count} already known "
+                    f"— stopping (favorites are ordered by date)."
+                )
+                break
 
             page_added = self._crawl_galleries_batch(
-                galleries, progress_callback, seed_url=next_url
+                new_galleries, progress_callback, seed_url=next_url
             )
             total_galleries += page_added
 

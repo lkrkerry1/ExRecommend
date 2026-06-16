@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from loguru import logger
 from sqlalchemy.orm import Session
 
-from ..storage.database import store_gallery_detail
+from ..storage.database import get_known_gids, store_gallery_detail
 from ..storage.models import GalleryItem
 from .api import ExApi
 from .client import ExClient
@@ -138,9 +138,27 @@ class TrendingScraper:
             logger.warning(f"No galleries found for {source}")
             return []
 
+        # Incremental: skip already-known galleries
+        known_gids = get_known_gids(session)
+        new_pairs = [
+            (gid, token) for gid, token in pairs if gid not in known_gids
+        ]
+        skipped = len(pairs) - len(new_pairs)
+        if skipped:
+            logger.info(
+                f"{source}: {len(pairs)} pairs collected, "
+                f"{len(new_pairs)} new, {skipped} skipped"
+            )
+
+        if not new_pairs:
+            logger.info(f"{source}: all galleries already known, nothing to do")
+            return []
+
+        pairs = new_pairs
+
         logger.info(
-            f"{source}: collected {len(pairs)} (gid,token) pairs, "
-            f"fetching metadata via api.php..."
+            f"{source}: fetching metadata for {len(pairs)} "
+            f"new galleries via api.php..."
         )
 
         try:

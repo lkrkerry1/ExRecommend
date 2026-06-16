@@ -226,3 +226,9 @@ def store_gallery_detail(
             vote=vote,
         )
     return gallery
+
+
+def get_known_gids(session: Session) -> set[int]:
+    """Return the set of all gallery GIDs already in the database."""
+    rows = session.query(GalleryItem.gid).all()
+    return {row[0] for row in rows}

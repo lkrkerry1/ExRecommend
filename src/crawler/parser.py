@@ -89,52 +89,44 @@ def parse_listing_titles(html: str) -> dict[int, str]:
 def parse_toplist_tags(html: str) -> dict[int, list[str]]:
     """Extract inline preview tags from a toplist page.
 
-    Toplist uses div.itd containers instead of table rows.
-    Tag preview divs are inside div.itd > a links.
+    exhentai toplist uses div.itd containers; e-hentai uses the
+    same table layout as favorites (delegates to parse_listing_tags).
 
     Returns dict mapping gid → [tag_name, ...].
     """
     soup = BeautifulSoup(html, "lxml")
     result: dict[int, list[str]] = {}
 
-    # Toplist galleries are in div.itd containers
     for itd in soup.select("div.itd"):
-        # Find all gallery links within this itd
         for link in itd.select("a[href]"):
             href = str(link.get("href", ""))
             match = GALLERY_LINK_PATTERN.search(href)
             if match is None:
                 continue
             gid = int(match.group(1))
-            # Look for tag preview divs within this link
-            tag_divs = link.select("div")
-            tag_texts: list[str] = []
-            for div in tag_divs:
+            for div in link.select("div"):
                 text = div.get_text(strip=True)
                 if text and "," in text:
-                    # Tag preview divs contain comma-separated tags
-                    tag_texts.append(text)
-                    break  # take the first comma-separated div
-            if tag_texts:
-                tags: list[str] = []
-                for t in tag_texts[0].split(","):
-                    t = t.strip()
-                    if not t:
-                        continue
-                    if ":" in t:
-                        t = t.split(":", 1)[1]
-                    tags.append(t)
-                if tags:
-                    result[gid] = tags
+                    tags: list[str] = []
+                    for t in text.split(","):
+                        t = t.strip()
+                        if not t:
+                            continue
+                        if ":" in t:
+                            t = t.split(":", 1)[1]
+                        tags.append(t)
+                    if tags:
+                        result[gid] = tags
+                    break
 
-    return result
+    return result or parse_listing_tags(html)
 
 
 def parse_toplist_titles(html: str) -> dict[int, str]:
     """Extract gallery titles from a toplist page.
 
-    Toplist uses div.itd containers with title text in
-    div.id3 > a or similar.
+    exhentai toplist uses div.itd with div.id3 > a; e-hentai uses
+    the same table layout as favorites (delegates to parse_listing_titles).
 
     Returns dict mapping gid → title.
     """
@@ -142,7 +134,6 @@ def parse_toplist_titles(html: str) -> dict[int, str]:
     result: dict[int, str] = {}
 
     for itd in soup.select("div.itd"):
-        # Find the main gallery link in div.id3
         id3 = itd.select_one("div.id3")
         if id3 is None:
             continue
@@ -154,16 +145,12 @@ def parse_toplist_titles(html: str) -> dict[int, str]:
         if match is None:
             continue
         gid = int(match.group(1))
-        # Title text: take all text from the link, excluding
-        # nested div children (those are tag previews)
         title_text = ""
         for child in link.children:
             if isinstance(child, str):
                 title_text += child.strip()
-            # skip Tag elements (div children are tag previews)
         if not title_text:
             title_text = link.get_text(strip=True)
-            # Try to strip tag text after the title
             for div in link.select("div"):
                 div_text = div.get_text(strip=True)
                 if div_text and title_text.endswith(div_text):
@@ -172,14 +159,14 @@ def parse_toplist_titles(html: str) -> dict[int, str]:
         if title_text:
             result[gid] = title_text
 
-    return result
+    return result or parse_listing_titles(html)
 
 
 def parse_toplist_galleries(html: str) -> list[tuple[int, str, str]]:
     """Extract gallery links from a toplist page.
 
-    Toplist uses div.itd containers. Links match the same
-    GALLERY_LINK_PATTERN format.
+    exhentai uses div.itd containers; e-hentai uses the same table
+    layout as favorites (delegates to parse_favorites_page).
 
     Returns list of (gid, token, url) tuples in rank order.
     """
@@ -197,36 +184,50 @@ def parse_toplist_galleries(html: str) -> list[tuple[int, str, str]]:
                 key = (gid, token)
                 if key not in seen:
                     seen.add(key)
-                    url = f"https://exhentai.org/g/{gid}/{token}/"
-                    galleries.append((gid, token, url))
+                    galleries.append(
+                        (gid, token, f"https://exhentai.org/g/{gid}/{token}/")
+                    )
 
-    return galleries
+    return galleries or parse_favorites_page(html)
 
 
 def get_next_page_url_toplist(html: str) -> str | None:
     """Extract 'next page' URL from a toplist page.
 
-    Toplist may use a different pager structure than favorites.
-    Tries #unext first, then falls back to link text matching.
+    e-hentai uses table.ptt with a ">" link in the last td;
+    exhentai uses #unext.
     """
     soup = BeautifulSoup(html, "lxml")
+
+    # e-hentai: table.ptt pagination (look for ">" link)
+    ptt = soup.select_one("table.ptt")
+    if ptt is not None:
+        for td in ptt.select("td"):
+            if td.get_text(strip=True) == ">":
+                link = td.select_one("a[href]")
+                if link:
+                    href = str(link.get("href", ""))
+                    if href.startswith("/"):
+                        return f"https://e-hentai.org{href}"
+                    return href
+        return None
+
+    # exhentai: #unext or text-based fallback
     next_link = soup.select_one("#unext")
     if next_link is None:
-        # Try finding a link with ▶ or > or Next text
         for a in soup.select("a[href]"):
-            text = a.get_text(strip=True)
-            if text in ("▶", ">", "Next", "»"):
+            if a.get_text(strip=True) in ("▶", ">", "Next", "»"):
                 next_link = a
                 break
-    if next_link is None:
-        return None
-    href = next_link.get("href")
-    if href is None:
-        return None
-    href = str(href)
-    if href.startswith("/"):
-        return f"https://e-hentai.org{href}"
-    return href
+    if next_link is not None:
+        href = next_link.get("href")
+        if href is not None:
+            href = str(href)
+            if href.startswith("/"):
+                return f"https://e-hentai.org{href}"
+            return href
+
+    return None
 
 
 def get_next_page_url(html: str) -> str | None:

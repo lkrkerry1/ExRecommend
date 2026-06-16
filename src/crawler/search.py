@@ -6,7 +6,7 @@ from urllib.parse import quote
 from loguru import logger
 from sqlalchemy.orm import Session
 
-from ..storage.database import store_gallery_detail
+from ..storage.database import get_known_gids, store_gallery_detail
 from ..storage.models import GalleryItem
 from .api import ExApi
 from .client import ExClient
@@ -56,14 +56,34 @@ class SearchEngine:
             return []
 
         pairs = [(sr.gid, sr.token) for sr in results]
+
+        # Incremental: skip already-known galleries
+        known_gids = get_known_gids(session)
+        new_pairs = [
+            (gid, token) for gid, token in pairs if gid not in known_gids
+        ]
+        skipped = len(pairs) - len(new_pairs)
+        if skipped:
+            logger.info(
+                f"Search '{tag_name}': {len(pairs)} results, "
+                f"{len(new_pairs)} new, {skipped} skipped"
+            )
+
+        if not new_pairs:
+            logger.info(
+                f"Search '{tag_name}': all results already known"
+            )
+            return []
+
         encoded = quote(tag_name, safe="")
         seed_url = f"https://exhentai.org/?f_search={encoded}"
 
         logger.info(
-            f"Fetching full metadata for {len(pairs)} search results..."
+            f"Fetching full metadata for {len(new_pairs)} "
+            f"new search results..."
         )
         try:
-            detail_list = self._api.fetch_and_convert(pairs)
+            detail_list = self._api.fetch_and_convert(new_pairs)
         except Exception as exc:
             logger.error(f"API batch failed for search '{tag_name}': {exc}")
             return []
