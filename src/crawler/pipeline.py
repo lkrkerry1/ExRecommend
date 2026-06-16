@@ -55,14 +55,12 @@ class CrawlPipeline:
                 "No cookies configured. "
                 "Please set ExHentai cookies in config or WebUI."
             )
-        missing = [
-            k for k in ("ipb_member_id", "ipb_pass_hash", "igneous")
-            if k not in cookies
-        ]
-        if missing:
-            logger.warning(
-                f"Missing cookies: {', '.join(missing)}. "
-                f"ExHentai may return a blank page without them."
+        if not cookies.get("ipb_member_id") or not cookies.get(
+            "ipb_pass_hash"
+        ):
+            raise RuntimeError(
+                "ipb_member_id and ipb_pass_hash are required. "
+                "Set them in the Config page."
             )
 
         init_db()
@@ -190,8 +188,17 @@ class CrawlPipeline:
     @staticmethod
     def _diagnose_empty_page(resp) -> None:
         """Log diagnostic info when a favorites page has no gallery links."""
+        from .client import ExClient
+
         text_lower = resp.text.lower()
-        if "login" in text_lower or "username" in text_lower:
+        if ExClient.is_auth_error(resp):
+            logger.error(
+                "ExHentai returned a blank/auth-error page — "
+                "cookies may be invalid or expired. "
+                "Re-enter cookies (ipb_member_id, ipb_pass_hash) "
+                "in the Config page."
+            )
+        elif "login" in text_lower or "username" in text_lower:
             logger.error(
                 "Favorites page appears to be a login form — "
                 "cookies may be expired. Re-enter cookies in Config page."
@@ -217,7 +224,6 @@ class CrawlPipeline:
                 a for a in all_links
                 if "/g/" in str(a.get("href", ""))
             ]
-            # Show raw start of response (first 300 chars, as-is)
             raw_preview = repr(resp.text[:300])
             snippet = resp.text[:2000].replace("\n", " ")
             logger.error(
