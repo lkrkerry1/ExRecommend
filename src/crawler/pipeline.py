@@ -72,14 +72,13 @@ class CrawlPipeline:
             except Exception as exc:
                 logger.error(f"Failed to fetch page {page_count}: {exc}")
                 break
-
             if "No hits found" in resp.text or "No hits" in resp.text:
                 logger.info(f"No more favorites on page {page_count}, done.")
                 break
 
             galleries = parse_favorites_page(resp.text)
             if not galleries:
-                logger.info(f"No gallery links on page {page_count}, done.")
+                self._diagnose_empty_page(resp)
                 break
 
             logger.info(f"Page {page_count}: found {len(galleries)} galleries")
@@ -177,6 +176,35 @@ class CrawlPipeline:
             except Exception as exc:
                 logger.error(f"Error crawling gallery {url}: {exc}")
         return stored
+
+    @staticmethod
+    def _diagnose_empty_page(resp) -> None:
+        """Log diagnostic info when a favorites page has no gallery links."""
+        text_lower = resp.text.lower()
+        if "login" in text_lower or "username" in text_lower:
+            logger.error(
+                "Favorites page appears to be a login form — "
+                "cookies may be expired. Re-enter cookies in Config page."
+            )
+        elif "cloudflare" in text_lower or "attention required" in text_lower:
+            logger.error(
+                "Favorites page blocked by Cloudflare challenge. "
+                "Try accessing ExHentai in a browser first to pass the check."
+            )
+        elif "your ip" in text_lower or "banned" in text_lower:
+            logger.error(
+                "IP may be temporarily banned from ExHentai. "
+                "Wait a few minutes and try again."
+            )
+        else:
+            # Log a snippet of the page to help debug
+            snippet = resp.text[:500].replace("\n", " ")
+            logger.error(
+                f"No gallery links found on favorites page. "
+                f"HTTP {resp.status_code}, "
+                f"final URL: {resp.url}, "
+                f"page preview: {snippet}"
+            )
 
     def _crawl_gallery(self, url: str) -> dict | None:
         """Fetch and parse a single gallery, then store to DB."""
