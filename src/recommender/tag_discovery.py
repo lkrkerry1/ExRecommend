@@ -45,8 +45,6 @@ def discover_tags(
         logger.warning("No galleries in database")
         return []
 
-    # tag_id → set of gallery ids
-    tag_galleries: dict[int, set[int]] = defaultdict(set)
     # tag_id → set of co-occurring tag ids
     tag_cotags: dict[int, set[int]] = defaultdict(set)
     # tag_id → frequency
@@ -55,7 +53,6 @@ def discover_tags(
     for gallery in galleries:
         tag_ids = {tag.id for tag in gallery.tags}
         for tid in tag_ids:
-            tag_galleries[tid].add(gallery.id)
             tag_freq[tid] += 1
             tag_cotags[tid].update(tag_ids - {tid})
 
@@ -63,8 +60,21 @@ def discover_tags(
         f"Loaded {len(tag_freq)} unique tags across {len(galleries)} galleries"
     )
 
+    # Build co-occurrence counts in a single O(G × T²) pass
+    tag_cocounts: dict[int, dict[int, int]] = defaultdict(
+        lambda: defaultdict(int)
+    )
+    for gallery in galleries:
+        tag_ids = list({tag.id for tag in gallery.tags})
+        for i, tid_i in enumerate(tag_ids):
+            for tid_j in tag_ids[i + 1 :]:
+                tag_cocounts[tid_i][tid_j] += 1
+                tag_cocounts[tid_j][tid_i] += 1
+
     # Resolve tag objects
-    tag_map: dict[int, Tag] = {tag.id: tag for g in galleries for tag in g.tags}
+    tag_map: dict[int, Tag] = {
+        tag.id: tag for g in galleries for tag in g.tags
+    }
 
     # Score each tag
     scored: list[tuple[int, float, int]] = []
@@ -78,19 +88,13 @@ def discover_tags(
     scored.sort(key=lambda x: x[1], reverse=True)
     scored = scored[:top_k]
 
-    # Rank co-tags for each top tag (by co-occurrence count)
-    tag_cocounts: dict[int, list[tuple[int, int]]] = {}
+    # Get top co-tags from pre-built counts
+    tag_top_cotags: dict[int, list[tuple[int, int]]] = {}
     for tid, _, _ in scored:
-        co_counts: dict[int, int] = defaultdict(int)
-        for gid in tag_galleries.get(tid, set()):
-            for g in galleries:
-                if g.id == gid:
-                    gids = {t.id for t in g.tags}
-                    for ctid in gids - {tid}:
-                        co_counts[ctid] += 1
-                    break
-        sorted_co = sorted(co_counts.items(), key=lambda x: x[1], reverse=True)
-        tag_cocounts[tid] = sorted_co[:5]
+        co_counts = tag_cocounts.get(tid, {})
+        tag_top_cotags[tid] = sorted(
+            co_counts.items(), key=lambda x: x[1], reverse=True
+        )[:5]
 
     # Build results
     results: list[tuple[Tag, float, list[Tag], int, list[str]]] = []
@@ -100,7 +104,7 @@ def discover_tags(
             continue
         top_cotags = [
             tag_map[ctid]
-            for ctid, _ in tag_cocounts.get(tid, [])
+            for ctid, _ in tag_top_cotags.get(tid, [])
             if ctid in tag_map
         ]
 
