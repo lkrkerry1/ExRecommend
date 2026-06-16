@@ -15,8 +15,10 @@ def render_config_page() -> None:
     st.markdown(
         """
     Set your ExHentai cookies to authenticate.
-    The two essential cookies are **ipb_member_id**
-    and **ipb_pass_hash**.
+    All three cookies are required:
+    **ipb_member_id**, **ipb_pass_hash**, and **igneous**.
+
+    Without **igneous**, ExHentai returns a blank white page.
     """
     )
 
@@ -37,7 +39,7 @@ def render_config_page() -> None:
             type="password",
         )
         igneous = st.text_input(
-            "igneous (optional)",
+            "igneous",
             value=existing_cookies.get("igneous", ""),
             type="password",
         )
@@ -61,9 +63,10 @@ def render_config_page() -> None:
             if igneous:
                 cookies["igneous"] = igneous
 
-            if not cookies:
+            if not cookies or len(cookies) < 3:
                 st.error(
-                    "At least ipb_member_id and ipb_pass_hash are required."
+                    "All three cookies are required: "
+                    "ipb_member_id, ipb_pass_hash, and igneous."
                 )
             else:
                 config: dict = {}
@@ -86,12 +89,15 @@ def render_config_page() -> None:
     with st.expander("📖 How to get cookies"):
         st.markdown(
             """
-        1. Log in to exhentai.org in your browser.
-        2. Open DevTools (F12) → Application → Cookies.
-        3. Copy the values of **ipb_member_id** and
-           **ipb_pass_hash**.
-        4. Paste them above and save.
+        1. Log in to **e-hentai.org** in your browser, then
+           visit **exhentai.org** — this sets the igneous cookie.
+        2. Open DevTools (F12) → Application → Cookies →
+           **exhentai.org**.
+        3. Copy the values of **ipb_member_id**,
+           **ipb_pass_hash**, and **igneous**.
+        4. Paste all three above and save.
 
+        ⚠️ Without **igneous**, ExHentai shows a blank white page.
         ⚠️ Never share your cookies publicly.
         They are stored locally in `config.yaml`.
         """

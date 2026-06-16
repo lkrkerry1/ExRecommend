@@ -49,10 +49,20 @@ class CrawlPipeline:
         Returns:
             Total number of galleries crawled.
         """
-        if not self._client._config.get("cookies"):
+        cookies = self._client._config.get("cookies", {})
+        if not cookies:
             raise RuntimeError(
                 "No cookies configured. "
                 "Please set ExHentai cookies in config or WebUI."
+            )
+        missing = [
+            k for k in ("ipb_member_id", "ipb_pass_hash", "igneous")
+            if k not in cookies
+        ]
+        if missing:
+            logger.warning(
+                f"Missing cookies: {', '.join(missing)}. "
+                f"ExHentai may return a blank page without them."
             )
 
         init_db()
