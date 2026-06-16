@@ -25,3 +25,9 @@ packages = ["src"]
 [tool.ruff]
 line-length = 80
 indent-width = 4
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.0",
+    "pytest-sqlalchemy>=0.3.0",
+]
