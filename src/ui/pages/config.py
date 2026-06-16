@@ -15,10 +15,8 @@ def render_config_page() -> None:
     st.markdown(
         """
     Set your ExHentai cookies to authenticate.
-    All three cookies are required:
-    **ipb_member_id**, **ipb_pass_hash**, and **igneous**.
-
-    Without **igneous**, ExHentai returns a blank white page.
+    **ipb_member_id** and **ipb_pass_hash** are required.
+    **igneous** is auto-generated on first request if missing.
     """
     )
 
@@ -39,7 +37,7 @@ def render_config_page() -> None:
             type="password",
         )
         igneous = st.text_input(
-            "igneous",
+            "igneous (auto-generated if empty)",
             value=existing_cookies.get("igneous", ""),
             type="password",
         )
@@ -63,10 +61,9 @@ def render_config_page() -> None:
             if igneous:
                 cookies["igneous"] = igneous
 
-            if not cookies or len(cookies) < 3:
+            if not cookies or len(cookies) < 2:
                 st.error(
-                    "All three cookies are required: "
-                    "ipb_member_id, ipb_pass_hash, and igneous."
+                    "ipb_member_id and ipb_pass_hash are required."
                 )
             else:
                 config: dict = {}
@@ -90,14 +87,13 @@ def render_config_page() -> None:
         st.markdown(
             """
         1. Log in to **e-hentai.org** in your browser, then
-           visit **exhentai.org** — this sets the igneous cookie.
+           visit **exhentai.org** to activate the session.
         2. Open DevTools (F12) → Application → Cookies →
            **exhentai.org**.
-        3. Copy the values of **ipb_member_id**,
-           **ipb_pass_hash**, and **igneous**.
-        4. Paste all three above and save.
+        3. Copy **ipb_member_id** and **ipb_pass_hash**.
+        4. Paste them above and save.
+        5. igneous will be auto-generated on the first crawl.
 
-        ⚠️ Without **igneous**, ExHentai shows a blank white page.
         ⚠️ Never share your cookies publicly.
         They are stored locally in `config.yaml`.
         """
