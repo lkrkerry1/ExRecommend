@@ -91,19 +91,37 @@ def recommend_by_tags(
         logger.warning("No tags found for seed galleries")
         return []
 
-    # Build tag weight map from seed galleries' vote counts
+    # Build tag weight map from seed galleries' vote counts.
+    # Query association table directly — Tag ORM objects don't carry vote.
     tag_weights: dict[int, float] = {}
     if use_weighted:
+        from ..storage.models import gallery_tag_table
+
+        stmt = gallery_tag_table.select().where(
+            gallery_tag_table.c.gallery_id.in_(seed_gallery_ids)
+        )
+        vote_rows = session.execute(stmt).all()
+        # vote_rows: list of (gallery_id, tag_id, vote)
+
+        # Build tag_id DB → name map from seed galleries
+        tag_id_to_name: dict[int, str] = {}
         for gallery in all_galleries:
             if gallery.id in seed_gallery_ids:
                 for tag in gallery.tags:
-                    tag_id = tag_to_id.get(tag.name)
-                    if tag_id is not None:
-                        tag_weights[tag_id] = max(
-                            tag_weights.get(tag_id, 0.0),
-                            # vote from gallery_tag link
-                            1.0,
-                        )
+                    tag_id_to_name[tag.id] = tag.name
+
+        for _gallery_id, tag_db_id, vote in vote_rows:
+            tag_name = tag_id_to_name.get(tag_db_id)
+            if tag_name is None:
+                continue
+            tag_id = tag_to_id.get(tag_name)
+            if tag_id is None:
+                continue
+            # Map vote to weight: -1→0.3, 0→1.0, 1→3.0
+            weight = { -1: 0.3, 0: 1.0, 1: 3.0 }.get(vote, 1.0)
+            tag_weights[tag_id] = max(
+                tag_weights.get(tag_id, 0.0), weight
+            )
 
     # Compute similarity for each gallery
     results: list[tuple[GalleryItem, float]] = []
