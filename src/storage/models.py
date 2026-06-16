@@ -47,6 +47,9 @@ class GalleryItem(Base):
         String(512), nullable=True
     )
     url: Mapped[str] = mapped_column(String(512), nullable=False, unique=True)
+    seed_url: Mapped[str | None] = mapped_column(
+        String(512), nullable=True
+    )
     posted_date: Mapped[datetime | None] = mapped_column(nullable=True)
     favorited_at: Mapped[datetime | None] = mapped_column(nullable=True)
     crawled_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)

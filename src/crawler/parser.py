@@ -225,7 +225,7 @@ def get_next_page_url_toplist(html: str) -> str | None:
         return None
     href = str(href)
     if href.startswith("/"):
-        return f"https://exhentai.org{href}"
+        return f"https://e-hentai.org{href}"
     return href
 
 

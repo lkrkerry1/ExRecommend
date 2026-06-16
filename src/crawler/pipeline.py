@@ -5,12 +5,7 @@ from collections.abc import Callable
 from loguru import logger
 from sqlalchemy.orm import Session
 
-from ..storage.database import (
-    get_or_create_tag,
-    init_db,
-    link_gallery_tag,
-    upsert_gallery,
-)
+from ..storage.database import init_db, store_gallery_detail
 from .api import ExApi
 from .client import ExClient
 from .parser import (
@@ -92,7 +87,7 @@ class CrawlPipeline:
             logger.info(f"Page {page_count}: found {len(galleries)} galleries")
 
             page_added = self._crawl_galleries_batch(
-                galleries, progress_callback
+                galleries, progress_callback, seed_url=next_url
             )
             total_galleries += page_added
 
@@ -110,6 +105,7 @@ class CrawlPipeline:
         self,
         gallery_data: list[tuple[int, str, str]],
         progress_callback: Callable[[int, int], None] | None = None,
+        seed_url: str | None = None,
     ) -> int:
         """Fetch gallery metadata via api.php in batches of 25.
 
@@ -118,48 +114,35 @@ class CrawlPipeline:
         Args:
             gallery_data: List of (gid, token, url) tuples.
             progress_callback: Optional fn(current, total) for progress.
+            seed_url: Source URL where these galleries were discovered.
 
         Returns:
             Number of galleries successfully stored.
         """
         pairs = [(gid, token) for gid, token, _url in gallery_data]
-        url_map = {(gid, token): url for gid, token, url in gallery_data}
 
         try:
-            items = self._api.fetch_metadata(pairs)
+            detail_list = self._api.fetch_and_convert(pairs)
         except Exception as exc:
             logger.warning(
                 f"API batch failed, falling back to per-gallery HTML: {exc}"
             )
             return self._crawl_galleries_fallback(
-                gallery_data, progress_callback
+                gallery_data, progress_callback, seed_url
             )
 
-        if not items:
+        if not detail_list:
             logger.warning(
                 "API returned no metadata, falling back to per-gallery HTML"
             )
             return self._crawl_galleries_fallback(
-                gallery_data, progress_callback
+                gallery_data, progress_callback, seed_url
             )
 
         stored = 0
-        total = len(items)
-        for idx, item in enumerate(items):
-            gid = item.get("gid", 0)
-            token = item.get("token", "")
-            url = url_map.get((gid, token), "")
-            if not url:
-                # Build URL from gid/token if not in map
-                url = f"https://exhentai.org/g/{gid}/{token}/"
-
-            detail = ExApi.convert_to_detail(item, url)
-            if not detail:
-                if progress_callback:
-                    progress_callback(idx + 1, total)
-                continue
-
-            self._store_gallery(detail)
+        total = len(detail_list)
+        for idx, detail in enumerate(detail_list):
+            store_gallery_detail(self._session, detail, seed_url=seed_url)
             stored += 1
             if progress_callback:
                 progress_callback(idx + 1, total)
@@ -170,6 +153,7 @@ class CrawlPipeline:
         self,
         gallery_data: list[tuple[int, str, str]],
         progress_callback: Callable[[int, int], None] | None = None,
+        seed_url: str | None = None,
     ) -> int:
         """Fallback: crawl galleries one by one via HTML."""
         stored = 0
@@ -178,6 +162,9 @@ class CrawlPipeline:
             try:
                 detail = self._crawl_gallery(url)
                 if detail:
+                    store_gallery_detail(
+                        self._session, detail, seed_url=seed_url
+                    )
                     stored += 1
                 if progress_callback:
                     progress_callback(idx + 1, total)
@@ -251,36 +238,4 @@ class CrawlPipeline:
             logger.warning(f"Failed to parse gallery: {url}")
             return None
 
-        self._store_gallery(detail)
         return detail
-
-    def _store_gallery(self, detail: dict) -> None:
-        """Persist a parsed gallery detail into SQLite."""
-        gallery = upsert_gallery(
-            self._session,
-            gid=detail["gid"],
-            token=detail["token"],
-            title=detail["title"],
-            url=detail["url"],
-            category=detail.get("category"),
-            thumbnail_url=detail.get("thumbnail_url"),
-            posted_date=detail.get("posted_date"),
-            favorited_at=detail.get("favorited_at"),
-            rating=detail.get("rating"),
-            favcount=detail.get("favcount"),
-            filecount=detail.get("filecount"),
-            filesize=detail.get("filesize"),
-            uploader=detail.get("uploader"),
-            language=detail.get("language"),
-        )
-
-        for name, namespace, vote in detail.get("tags", []):
-            tag = get_or_create_tag(
-                self._session, name=name, namespace=namespace
-            )
-            link_gallery_tag(
-                self._session,
-                gallery=gallery,
-                tag=tag,
-                vote=vote,
-            )

@@ -4,7 +4,11 @@ from dataclasses import dataclass, field
 from urllib.parse import quote
 
 from loguru import logger
+from sqlalchemy.orm import Session
 
+from ..storage.database import store_gallery_detail
+from ..storage.models import GalleryItem
+from .api import ExApi
 from .client import ExClient
 from .parser import get_next_page_url, parse_favorites_page
 
@@ -24,10 +28,58 @@ class SearchResult:
 
 
 class SearchEngine:
-    """Searches ExHentai by tag name and returns gallery previews."""
+    """Searches ExHentai by tag name and returns gallery previews.
+
+    Can optionally persist full metadata via api.php when a DB session
+    is provided.
+    """
 
     def __init__(self, client: ExClient):
         self._client = client
+        self._api = ExApi(client)
+
+    def search_and_store(
+        self,
+        session: Session,
+        tag_name: str,
+        max_pages: int = 1,
+        max_results: int = 25,
+    ) -> list[GalleryItem]:
+        """Search by tag, fetch full metadata via api.php, persist to DB.
+
+        Returns the list of GalleryItem rows that were stored.
+        """
+        results = self.search_by_tag(
+            tag_name, max_pages=max_pages, max_results=max_results
+        )
+        if not results:
+            return []
+
+        pairs = [(sr.gid, sr.token) for sr in results]
+        encoded = quote(tag_name, safe="")
+        seed_url = f"https://exhentai.org/?f_search={encoded}"
+
+        logger.info(
+            f"Fetching full metadata for {len(pairs)} search results..."
+        )
+        try:
+            detail_list = self._api.fetch_and_convert(pairs)
+        except Exception as exc:
+            logger.error(f"API batch failed for search '{tag_name}': {exc}")
+            return []
+
+        galleries: list[GalleryItem] = []
+        for detail in detail_list:
+            gallery = store_gallery_detail(
+                session, detail, seed_url=seed_url
+            )
+            galleries.append(gallery)
+
+        session.commit()
+        logger.info(
+            f"Search '{tag_name}': stored {len(galleries)} galleries"
+        )
+        return galleries
 
     def search_by_tag(
         self,

@@ -48,16 +48,20 @@ def render_trending_page() -> None:
         top_k = st.slider("Results to show", 5, 50, 25)
 
     if st.button("🔄 Fetch & Score", type="primary"):
-        with st.spinner(f"Scraping {source} ({pages} pages)..."):
+        with st.spinner(
+            f"Scraping {source} ({pages} pages) via api.php..."
+        ):
             client = ExClient()
             try:
                 scraper = TrendingScraper(client)
                 if source == "popular":
-                    galleries = scraper.scrape_popular(pages=pages)
+                    galleries = scraper.scrape_popular(
+                        session, pages=pages
+                    )
                 else:
                     tl_key = source.replace("toplist_", "")
                     galleries = scraper.scrape_toplist(
-                        time_range=tl_key, pages=pages
+                        session, time_range=tl_key, pages=pages
                     )
             finally:
                 client.close()
@@ -69,12 +73,12 @@ def render_trending_page() -> None:
 
         tagged = [g for g in galleries if g.tags]
         st.success(
-            f"Scraped {len(galleries)} galleries "
-            f"({len(tagged)} with inline tags)"
+            f"Stored {len(galleries)} galleries "
+            f"({len(tagged)} with full tags from api.php)"
         )
 
         if not tagged:
-            st.warning("No galleries had parseable inline tags.")
+            st.warning("No galleries had parseable tags.")
             session.close()
             return
 
@@ -100,13 +104,13 @@ def render_trending_page() -> None:
                 with col1:
                     display_title = tg.title or f"Gallery #{tg.gid}"
                     st.markdown(f"### [{display_title}]({gallery_url})")
+                    tag_names = [t.name for t in tg.tags]
                     st.caption(
-                        f"Rank #{tg.rank} | "
                         f"Score: {score:.4f} | "
-                        f"Tags: {', '.join(f'`{t}`' for t in tg.tags[:15])}"
+                        f"Tags: {', '.join(f'`{t}`' for t in tag_names[:15])}"
                     )
-                    if len(tg.tags) > 15:
-                        st.caption(f"... +{len(tg.tags) - 15} more tags")
+                    if len(tag_names) > 15:
+                        st.caption(f"... +{len(tag_names) - 15} more tags")
                 with col2:
                     st.link_button(
                         "Open Gallery",
@@ -139,6 +143,7 @@ def _score_trending_galleries(
 ) -> list[tuple]:
     """Score trending galleries against user tags using TF-IDF overlap.
 
+    trending is a list of GalleryItem ORM objects (full tags from DB).
     Uses a simplified TF-IDF cosine similarity:
     - User profile = IDF-weighted bag of user tags
     - Each trending gallery = IDF-weighted bag of its tags
@@ -151,8 +156,8 @@ def _score_trending_galleries(
     total_docs = len(trending)
     tag_doc_count: dict[str, int] = Counter()
     for tg in trending:
-        for tag in set(tg.tags):
-            tag_doc_count[tag.lower()] += 1
+        for tag_obj in tg.tags:
+            tag_doc_count[tag_obj.name.lower()] += 1
 
     def tag_idf(tag_name: str) -> float:
         df = tag_doc_count.get(tag_name.lower(), 0)
@@ -168,9 +173,9 @@ def _score_trending_galleries(
     scored: list[tuple] = []
     for tg in trending:
         tag_vec: dict[str, float] = {}
-        for tag in tg.tags:
-            key = tag.lower()
-            tag_vec[key] = tag_idf(tag)
+        for tag_obj in tg.tags:
+            key = tag_obj.name.lower()
+            tag_vec[key] = tag_idf(tag_obj.name)
 
         # Cosine similarity
         dot = sum(user_vec.get(k, 0.0) * v for k, v in tag_vec.items())

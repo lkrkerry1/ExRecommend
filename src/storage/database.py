@@ -20,10 +20,33 @@ def get_engine() -> Engine:
 
 
 def init_db() -> None:
-    """Initialize database, creating all tables."""
+    """Initialize database, creating all tables and migrating as needed."""
     engine = get_engine()
     Base.metadata.create_all(engine)
+
+    # Migration: add seed_url column to existing databases
+    _migrate_add_column(engine, "gallery_item", "seed_url", "VARCHAR(512)")
+
     logger.info(f"Database initialized at {DB_PATH}")
+
+
+def _migrate_add_column(
+    engine: Engine, table: str, column: str, col_type: str
+) -> None:
+    """Add a column to an existing table if it doesn't already exist."""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    if table not in inspector.get_table_names():
+        return
+    existing = {c["name"] for c in inspector.get_columns(table)}
+    if column not in existing:
+        with engine.connect() as conn:
+            conn.execute(
+                text(f"ALTER TABLE {table} ADD COLUMN {column} {col_type}")
+            )
+            conn.commit()
+        logger.info(f"Migrated: added {column} to {table}")
 
 
 def get_session() -> Session:
@@ -62,6 +85,7 @@ def upsert_gallery(
     filesize: str | None = None,
     uploader: str | None = None,
     language: str | None = None,
+    seed_url: str | None = None,
 ) -> GalleryItem:
     """Insert or update a gallery item (matched by url)."""
     stmt = select(GalleryItem).where(GalleryItem.url == url)
@@ -82,6 +106,7 @@ def upsert_gallery(
             filesize=filesize,
             uploader=uploader,
             language=language,
+            seed_url=seed_url,
         )
         session.add(gallery)
         session.flush()
@@ -108,6 +133,8 @@ def upsert_gallery(
             gallery.uploader = uploader
         if language is not None:
             gallery.language = language
+        if seed_url is not None:
+            gallery.seed_url = seed_url
         session.flush()
     return gallery
 
@@ -154,3 +181,48 @@ def get_gallery_by_id(session: Session, gallery_id: int) -> GalleryItem | None:
     """Get a single gallery by its internal id."""
     stmt = select(GalleryItem).where(GalleryItem.id == gallery_id)
     return session.execute(stmt).scalar_one_or_none()
+
+
+def store_gallery_detail(
+    session: Session,
+    detail: dict,
+    seed_url: str | None = None,
+) -> GalleryItem:
+    """Persist a parsed gallery detail dict into the database.
+
+    detail keys: gid, token, title, url, category, thumbnail_url,
+    posted_date, favorited_at, rating, favcount, filecount, filesize,
+    uploader, language, tags (list of (name, namespace, vote) tuples)
+
+    seed_url: optional source URL where this gallery was discovered.
+    """
+    gallery = upsert_gallery(
+        session,
+        gid=detail["gid"],
+        token=detail["token"],
+        title=detail["title"],
+        url=detail["url"],
+        category=detail.get("category"),
+        thumbnail_url=detail.get("thumbnail_url"),
+        posted_date=detail.get("posted_date"),
+        favorited_at=detail.get("favorited_at"),
+        rating=detail.get("rating"),
+        favcount=detail.get("favcount"),
+        filecount=detail.get("filecount"),
+        filesize=detail.get("filesize"),
+        uploader=detail.get("uploader"),
+        language=detail.get("language"),
+        seed_url=seed_url,
+    )
+
+    for name, namespace, vote in detail.get("tags", []):
+        tag = get_or_create_tag(
+            session, name=name, namespace=namespace
+        )
+        link_gallery_tag(
+            session,
+            gallery=gallery,
+            tag=tag,
+            vote=vote,
+        )
+    return gallery

@@ -54,6 +54,24 @@ class ExApi:
 
         return all_items
 
+    def fetch_and_convert(
+        self, pairs: list[tuple[int, str]]
+    ) -> list[dict]:
+        """Fetch metadata and convert to detail dicts in one call.
+
+        Returns list of detail dicts (same format as parse_gallery_detail).
+        """
+        items = self.fetch_metadata(pairs)
+        detail_list: list[dict] = []
+        for item in items:
+            gid = item.get("gid", 0)
+            token = item.get("token", "")
+            url = f"https://exhentai.org/g/{gid}/{token}/"
+            detail = self.convert_to_detail(item, url)
+            if detail:
+                detail_list.append(detail)
+        return detail_list
+
     @staticmethod
     def convert_to_detail(api_item: dict, url: str) -> dict | None:
         """Convert an api.php gmetadata item to the same dict format
