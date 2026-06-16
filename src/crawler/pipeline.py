@@ -11,6 +11,7 @@ from ..storage.database import (
     link_gallery_tag,
     upsert_gallery,
 )
+from .api import ExApi
 from .client import ExClient
 from .parser import (
     get_next_page_url,
@@ -29,6 +30,7 @@ class CrawlPipeline:
     ):
         self._client = client
         self._session = session
+        self._api = ExApi(client)
 
     def crawl_favorites(
         self,
@@ -82,15 +84,10 @@ class CrawlPipeline:
 
             logger.info(f"Page {page_count}: found {len(galleries)} galleries")
 
-            for idx, (gid, token, url) in enumerate(galleries):
-                try:
-                    detail = self._crawl_gallery(url)
-                    if detail:
-                        total_galleries += 1
-                    if progress_callback:
-                        progress_callback(idx + 1, len(galleries))
-                except Exception as exc:
-                    logger.error(f"Error crawling gallery {url}: {exc}")
+            page_added = self._crawl_galleries_batch(
+                galleries, progress_callback
+            )
+            total_galleries += page_added
 
             self._session.commit()
 
@@ -101,6 +98,85 @@ class CrawlPipeline:
 
         logger.info(f"Crawl complete: {total_galleries} galleries total")
         return total_galleries
+
+    def _crawl_galleries_batch(
+        self,
+        gallery_data: list[tuple[int, str, str]],
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> int:
+        """Fetch gallery metadata via api.php in batches of 25.
+
+        Falls back to individual HTML scraping if the API call fails.
+
+        Args:
+            gallery_data: List of (gid, token, url) tuples.
+            progress_callback: Optional fn(current, total) for progress.
+
+        Returns:
+            Number of galleries successfully stored.
+        """
+        pairs = [(gid, token) for gid, token, _url in gallery_data]
+        url_map = {(gid, token): url for gid, token, url in gallery_data}
+
+        try:
+            items = self._api.fetch_metadata(pairs)
+        except Exception as exc:
+            logger.warning(
+                f"API batch failed, falling back to per-gallery HTML: {exc}"
+            )
+            return self._crawl_galleries_fallback(
+                gallery_data, progress_callback
+            )
+
+        if not items:
+            logger.warning(
+                "API returned no metadata, falling back to per-gallery HTML"
+            )
+            return self._crawl_galleries_fallback(
+                gallery_data, progress_callback
+            )
+
+        stored = 0
+        total = len(items)
+        for idx, item in enumerate(items):
+            gid = item.get("gid", 0)
+            token = item.get("token", "")
+            url = url_map.get((gid, token), "")
+            if not url:
+                # Build URL from gid/token if not in map
+                url = f"https://exhentai.org/g/{gid}/{token}/"
+
+            detail = ExApi.convert_to_detail(item, url)
+            if not detail:
+                if progress_callback:
+                    progress_callback(idx + 1, total)
+                continue
+
+            self._store_gallery(detail)
+            stored += 1
+            if progress_callback:
+                progress_callback(idx + 1, total)
+
+        return stored
+
+    def _crawl_galleries_fallback(
+        self,
+        gallery_data: list[tuple[int, str, str]],
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> int:
+        """Fallback: crawl galleries one by one via HTML."""
+        stored = 0
+        total = len(gallery_data)
+        for idx, (_gid, _token, url) in enumerate(gallery_data):
+            try:
+                detail = self._crawl_gallery(url)
+                if detail:
+                    stored += 1
+                if progress_callback:
+                    progress_callback(idx + 1, total)
+            except Exception as exc:
+                logger.error(f"Error crawling gallery {url}: {exc}")
+        return stored
 
     def _crawl_gallery(self, url: str) -> dict | None:
         """Fetch and parse a single gallery, then store to DB."""
