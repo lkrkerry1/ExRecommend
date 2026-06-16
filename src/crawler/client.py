@@ -89,6 +89,16 @@ class ExClient:
         resp.raise_for_status()
         return resp
 
+    def post_json(
+        self, url: str, json_data: dict, **kwargs: Any
+    ) -> httpx.Response:
+        """POST JSON with rate limiting and cookie auth."""
+        self.rate_limit()
+        logger.debug(f"POST {url}")
+        resp = self.client.post(url, json=json_data, **kwargs)
+        resp.raise_for_status()
+        return resp
+
     def get_page(self, path: str, **kwargs: Any) -> httpx.Response:
         """GET a page relative to BASE_URL."""
         url = f"{BASE_URL}{path}"
