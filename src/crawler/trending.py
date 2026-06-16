@@ -28,10 +28,10 @@ POPULAR_URL = "https://exhentai.org/popular"
 TOPLIST_URL = "https://e-hentai.org/toplist.php"
 
 TOPLIST_TIMES: dict[str, str] = {
-    "yesterday": "1",
-    "month": "2",
-    "year": "3",
-    "alltime": "4",
+    "yesterday": "15",
+    "month": "13",
+    "year": "12",
+    "alltime": "11",
 }
 
 
