@@ -197,22 +197,28 @@ class CrawlPipeline:
                 "Wait a few minutes and try again."
             )
         else:
-            # Count links and show detailed page info
             from bs4 import BeautifulSoup
 
+            text_len = len(resp.text)
+            content_type = resp.headers.get("content-type", "N/A")
             soup = BeautifulSoup(resp.text, "lxml")
             all_links = soup.select("a[href]")
             gallery_links = [
                 a for a in all_links
                 if "/g/" in str(a.get("href", ""))
             ]
+            # Show raw start of response (first 300 chars, as-is)
+            raw_preview = repr(resp.text[:300])
             snippet = resp.text[:2000].replace("\n", " ")
             logger.error(
                 f"No gallery links found on favorites page. "
                 f"HTTP {resp.status_code}, "
+                f"content-length: {text_len}, "
+                f"content-type: {content_type}, "
                 f"total <a> tags: {len(all_links)}, "
                 f"links with /g/: {len(gallery_links)}, "
                 f"title: {soup.title.string if soup.title else 'N/A'}, "
+                f"raw[:300]: {raw_preview}, "
                 f"page preview: {snippet}"
             )
 
