@@ -70,12 +70,12 @@ class ExClient:
     def is_auth_error(resp: httpx.Response) -> bool:
         """Detect if a response indicates auth failure.
 
-        ExHentai sets igneous to "yay" when authentication fails
+        ExHentai sets igneous to "mystery" when authentication fails
         (invalid/expired cookies). Also detects blank pages with
         no meaningful content.
         """
         igneous = resp.cookies.get("igneous", "")
-        if igneous == "yay":
+        if igneous == "mystery":
             return True
         text = resp.text.strip()
         if len(text) < 500:
@@ -89,7 +89,7 @@ class ExClient:
         """Verify auth and auto-generate igneous cookie if needed.
 
         ExHentai sets igneous=<hash> for valid sessions and
-        igneous="yay" when authentication fails. This method
+        igneous="mystery" when authentication fails. This method
         requests the homepage to trigger cookie generation
         and persists a valid igneous to config.
         """
@@ -100,7 +100,7 @@ class ExClient:
             return
 
         existing = cookies.get("igneous", "")
-        if existing and existing != "yay":
+        if existing and existing != "mystery":
             return  # already have a valid igneous
 
         logger.info("Checking ExHentai auth (requesting homepage)...")
@@ -108,7 +108,7 @@ class ExClient:
             resp = self.client.get(BASE_URL + "/")
             jar_igneous = self.client.cookies.get("igneous", "")
 
-            if jar_igneous == "yay":
+            if jar_igneous == "mystery":
                 logger.warning(
                     "ExHentai auth failed (igneous=yay) — "
                     "ipb_member_id or ipb_pass_hash is invalid/expired. "
