@@ -9,7 +9,7 @@ from loguru import logger
 from sklearn.metrics.pairwise import cosine_similarity
 from sqlalchemy.orm import Session
 
-from ..storage.database import get_all_galleries, get_gallery_by_id
+from ..storage.database import get_all_galleries
 from ..storage.models import GalleryItem
 
 
@@ -37,6 +37,9 @@ def recommend_tfidf(
     """
     all_galleries = get_all_galleries(session)
     gallery_ids, documents, id_to_index = _build_documents(all_galleries)
+
+    # Cache gallery objects by DB id to avoid per-result queries
+    gallery_by_id = {g.id: g for g in all_galleries}
 
     if not documents:
         logger.warning("No documents for TF-IDF")
@@ -79,7 +82,7 @@ def recommend_tfidf(
             continue
         if score <= 0.0:
             continue
-        gallery = get_gallery_by_id(session, gid)
+        gallery = gallery_by_id.get(gid)
         if gallery:
             results.append((gallery, float(score)))
 
