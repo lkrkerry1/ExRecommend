@@ -2,9 +2,12 @@
 
 import re
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from bs4 import BeautifulSoup
+
+if TYPE_CHECKING:
+    from ..storage.models import GalleryDetail
 
 GALLERY_LINK_PATTERN = re.compile(r"/g/(\d+)/([a-f0-9]+)/")
 TAG_PREVIEW_SELECTOR = "td.gl3c.glname > a > div:nth-child(2)"
@@ -275,7 +278,7 @@ def parse_favorites_page(
     return galleries
 
 
-def parse_gallery_detail(html: str, url: str) -> dict | None:
+def parse_gallery_detail(html: str, url: str) -> "GalleryDetail | None":
     """Parse a gallery detail page.
 
     Returns dict with keys:

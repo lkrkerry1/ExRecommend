@@ -1,6 +1,7 @@
 """Crawl pipeline: orchestrate favorites scraping and storage."""
 
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from loguru import logger
 from sqlalchemy.orm import Session
@@ -17,6 +18,9 @@ from .parser import (
     parse_favorites_page,
     parse_gallery_detail,
 )
+
+if TYPE_CHECKING:
+    from ..storage.models import GalleryDetail
 
 
 class CrawlPipeline:
@@ -248,7 +252,7 @@ class CrawlPipeline:
                 f"page preview: {snippet}"
             )
 
-    def _crawl_gallery(self, url: str) -> dict | None:
+    def _crawl_gallery(self, url: str) -> "GalleryDetail | None":
         """Fetch and parse a single gallery, then store to DB."""
         try:
             resp = self._client.get(url)

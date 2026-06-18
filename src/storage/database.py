@@ -7,7 +7,7 @@ from loguru import logger
 from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import Base, GalleryItem, Tag, gallery_tag_table
+from .models import Base, GalleryDetail, GalleryItem, Tag, gallery_tag_table
 
 DB_PATH: str = "data/exrecommend.db"
 
@@ -166,12 +166,6 @@ def get_all_galleries(session: Session) -> list[GalleryItem]:
     return list(session.execute(stmt).scalars().all())
 
 
-def get_gallery_count(session: Session) -> int:
-    """Return total count of gallery items."""
-    count = session.query(GalleryItem).count()
-    return count
-
-
 def count_all_galleries(session: Session) -> int:
     """Return total count of gallery items."""
     return session.query(GalleryItem).count()
@@ -185,7 +179,7 @@ def get_gallery_by_id(session: Session, gallery_id: int) -> GalleryItem | None:
 
 def store_gallery_detail(
     session: Session,
-    detail: dict,
+    detail: "GalleryDetail",
     seed_url: str | None = None,
 ) -> GalleryItem:
     """Persist a parsed gallery detail dict into the database.

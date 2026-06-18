@@ -1,10 +1,14 @@
 """ExHentai api.php JSON interface for batch gallery metadata."""
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from loguru import logger
 
 from .client import ExClient
+
+if TYPE_CHECKING:
+    from ..storage.models import GalleryDetail
 
 API_URL = "https://api.e-hentai.org/api.php"
 BATCH_SIZE = 25
@@ -56,7 +60,7 @@ class ExApi:
 
     def fetch_and_convert(
         self, pairs: list[tuple[int, str]]
-    ) -> list[dict]:
+    ) -> "list[GalleryDetail]":
         """Fetch metadata and convert to detail dicts in one call.
 
         Returns list of detail dicts (same format as parse_gallery_detail).
@@ -73,7 +77,7 @@ class ExApi:
         return detail_list
 
     @staticmethod
-    def convert_to_detail(api_item: dict, url: str) -> dict | None:
+    def convert_to_detail(api_item: dict, url: str) -> "GalleryDetail | None":
         """Convert an api.php gmetadata item to the same dict format
         as parse_gallery_detail returns.
 

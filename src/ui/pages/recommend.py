@@ -167,8 +167,7 @@ def _render_tag_discovery(session) -> None:
         user_tag_names = list(tag_data.keys())
         user_tag_namespaces = [tag_data[n] for n in user_tag_names]
 
-        missing = _count_missing_counts(tag_index, user_tag_names)
-        catalog_missing = _count_catalog_missing(tag_index, user_tag_names)
+        missing, catalog_missing = _count_pending_counts(tag_index, user_tag_names)
         total_pending = missing + catalog_missing
 
         if total_pending > 0:
@@ -436,27 +435,18 @@ def _group_tags(tags: list[Tag]) -> dict[str, list[str]]:
     return grouped
 
 
-def _count_catalog_missing(tag_index, user_tag_names: list[str]) -> int:
+def _count_pending_counts(tag_index, user_tag_names: list[str]) -> tuple[int, int]:
+    """Return (missing_counts, missing_from_catalog) for user tags."""
     name_to_entry = {t.name.lower(): t for t in tag_index._catalog.tags}
     missing = 0
-    for name in user_tag_names:
-        if name.lower() not in name_to_entry:
-            missing += 1
-    return missing
-
-
-def _catalog_has_counts(tag_index) -> bool:
-    return any(t.global_count is not None for t in tag_index._catalog.tags)
-
-
-def _count_missing_counts(tag_index, user_tag_names: list[str]) -> int:
-    name_to_entry = {t.name.lower(): t for t in tag_index._catalog.tags}
-    missing = 0
+    catalog_missing = 0
     for name in user_tag_names:
         entry = name_to_entry.get(name.lower())
-        if entry is not None and entry.global_count is None:
+        if entry is None:
+            catalog_missing += 1
+        elif entry.global_count is None:
             missing += 1
-    return missing
+    return missing, catalog_missing
 
 
 def _filter_by_namespace(

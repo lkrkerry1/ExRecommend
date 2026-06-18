@@ -1,6 +1,7 @@
 """SQLAlchemy ORM models for ExRecommend."""
 
 from datetime import datetime
+from typing import TypedDict
 
 from sqlalchemy import Column, ForeignKey, Integer, String, Table
 from sqlalchemy.orm import (
@@ -9,6 +10,26 @@ from sqlalchemy.orm import (
     mapped_column,
     relationship,
 )
+
+
+class GalleryDetail(TypedDict, total=False):
+    """Parsed gallery detail dict shared by parser, API, and database."""
+
+    gid: int
+    token: str
+    title: str
+    url: str
+    category: str | None
+    thumbnail_url: str | None
+    posted_date: datetime | None
+    favorited_at: datetime | None
+    tags: list[tuple[str, str, int]]
+    rating: float | None
+    favcount: int | None
+    filecount: int | None
+    filesize: str | None
+    uploader: str | None
+    language: str | None
 
 
 class Base(DeclarativeBase):
