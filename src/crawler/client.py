@@ -110,7 +110,7 @@ class ExClient:
 
             if jar_igneous == "mystery":
                 logger.warning(
-                    "ExHentai auth failed (igneous=yay) — "
+                    "ExHentai auth failed (igneous=mystery) — "
                     "ipb_member_id or ipb_pass_hash is invalid/expired. "
                     "Re-enter cookies in the Config page."
                 )
