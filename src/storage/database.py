@@ -11,12 +11,16 @@ from .models import Base, GalleryDetail, GalleryItem, Tag, gallery_tag_table
 
 DB_PATH: str = "data/exrecommend.db"
 
+_engine: Engine | None = None
+
 
 def get_engine() -> Engine:
-    """Create and return SQLAlchemy engine."""
-    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(f"sqlite:///{DB_PATH}", echo=False)
-    return engine
+    """Create and return SQLAlchemy engine (cached singleton)."""
+    global _engine
+    if _engine is None:
+        Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+        _engine = create_engine(f"sqlite:///{DB_PATH}", echo=False)
+    return _engine
 
 
 def init_db() -> None:
