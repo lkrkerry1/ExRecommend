@@ -12,6 +12,9 @@ dependencies = [
     "scikit-learn>=1.5",
     "pyyaml>=6.0",
     "loguru>=0.7",
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "altair>=5.0",
 ]
 
 [build-system]
@@ -24,6 +27,29 @@ packages = ["src"]
 [tool.ruff]
 line-length = 80
 indent-width = 4
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "F",   # Pyflakes
+    "I",   # isort
+    "N",   # pep8-naming
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "SIM", # flake8-simplify
+]
+ignore = [
+    "SIM102",  # allow nested if
+    "SIM105",  # allow try-except-pass (idiomatic in parsing)
+    "SIM108",  # allow if-else instead of ternary
+    "SIM114",  # allow similar code in if branches
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["src"]
+
+[tool.ruff.format]
+quote-style = "double"
 
 [dependency-groups]
 dev = [

@@ -302,10 +302,13 @@ name = "exrecommend"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "altair" },
     { name = "beautifulsoup4" },
     { name = "httpx" },
     { name = "loguru" },
     { name = "lxml" },
+    { name = "numpy" },
+    { name = "pandas" },
     { name = "pyyaml" },
     { name = "scikit-learn" },
     { name = "sqlalchemy" },
@@ -320,10 +323,13 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "altair", specifier = ">=5.0" },
     { name = "beautifulsoup4", specifier = ">=4.12" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "lxml", specifier = ">=5.3" },
+    { name = "numpy", specifier = ">=1.24" },
+    { name = "pandas", specifier = ">=2.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "scikit-learn", specifier = ">=1.5" },
     { name = "sqlalchemy", specifier = ">=2.0" },
