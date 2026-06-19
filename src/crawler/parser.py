@@ -411,9 +411,7 @@ def _parse_favorited_gdd(
     value: str, soup: BeautifulSoup, result: dict[str, Any]
 ) -> None:
     """Extract favcount and fav date from the Favorited row."""
-    import re as _re
-
-    count_match = _re.search(r"(\d+)\s*times?", value)
+    count_match = re.search(r"(\d+)\s*times?", value)
     if count_match:
         result["favcount"] = int(count_match.group(1))
 
@@ -421,7 +419,7 @@ def _parse_favorited_gdd(
     fav_at = _parse_favorited_time(soup)
     if fav_at is None:
         # Fallback: try to find date in the same row
-        date_match = _re.search(
+        date_match = re.search(
             r"(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})", value
         )
         if date_match:

@@ -38,7 +38,7 @@ class ExClient:
 
     def _load_config(self) -> None:
         if self._config_path.exists():
-            with open(self._config_path, "r", encoding="utf-8") as f:
+            with open(self._config_path, encoding="utf-8") as f:
                 self._config = yaml.safe_load(f) or {}
         else:
             logger.warning(
@@ -81,9 +81,7 @@ class ExClient:
         if len(text) < 500:
             return True
         soup = BeautifulSoup(text, "lxml")
-        if not soup.select("a[href]"):
-            return True
-        return False
+        return bool(not soup.select("a[href]"))
 
     def _ensure_auth(self) -> None:
         """Verify auth and auto-generate igneous cookie if needed.

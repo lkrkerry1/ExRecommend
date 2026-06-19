@@ -8,7 +8,6 @@ Loads the pre-scraped tag_catalog.json and provides:
 
 import math
 from collections import defaultdict
-from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
 
@@ -40,6 +39,8 @@ class TagIndex:
         self._name_index: dict[str, TagEntry] = {}
         # alias → list[TagEntry]
         self._alias_index: dict[str, list[TagEntry]] = defaultdict(list)
+        self._resolve_cache: dict[str, TagEntry | None] = {}
+        self._resolve_cache_max = 2048
         self._build_index()
 
     def _build_index(self) -> None:
@@ -53,16 +54,22 @@ class TagIndex:
             f"{len(self._alias_index)} alias keys"
         )
 
-    @lru_cache(maxsize=2048)
     def resolve(self, name: str) -> TagEntry | None:
         """Resolve a tag name (or alias) to its canonical TagEntry."""
         key = name.lower()
+        if key in self._resolve_cache:
+            return self._resolve_cache[key]
         tag = self._name_index.get(key)
         if tag is not None:
+            self._resolve_cache[key] = tag
             return tag
         # Try alias
         entries = self._alias_index.get(key, [])
-        return entries[0] if entries else None
+        result = entries[0] if entries else None
+        self._resolve_cache[key] = result
+        if len(self._resolve_cache) > self._resolve_cache_max:
+            self._resolve_cache.pop(next(iter(self._resolve_cache)))
+        return result
 
     def get_aliases(self, name: str) -> list[str]:
         """Get all aliases for a tag name."""

@@ -294,7 +294,7 @@ def sync_user_tag_counts(
     pending: list[TagEntry] = []
     new_count = 0
 
-    for name, ns in zip(user_tag_names, ns_list):
+    for name, ns in zip(user_tag_names, ns_list, strict=False):
         entry = name_to_entry.get(name.lower())
         if entry is None:
             # Not in catalog — add it
@@ -350,7 +350,7 @@ def load_catalog(path: Path | None = None) -> TagCatalog | None:
     p = path or CATALOG_PATH
     if not p.exists():
         return None
-    with open(p, "r", encoding="utf-8") as f:
+    with open(p, encoding="utf-8") as f:
         data = json.load(f)
     return TagCatalog.from_dict(data)
 

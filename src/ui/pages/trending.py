@@ -98,7 +98,7 @@ def render_trending_page() -> None:
 
         st.subheader(f"Scored Results (top {min(top_k, len(scored))})")
 
-        for i, (tg, score) in enumerate(scored[:top_k]):
+        for _i, (tg, score) in enumerate(scored[:top_k]):
             gallery_url = f"https://exhentai.org/g/{tg.gid}/{tg.token}/"
             with st.container(border=True):
                 col1, col2 = st.columns([3, 1])

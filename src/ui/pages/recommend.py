@@ -167,7 +167,9 @@ def _render_tag_discovery(session) -> None:
         user_tag_names = list(tag_data.keys())
         user_tag_namespaces = [tag_data[n] for n in user_tag_names]
 
-        missing, catalog_missing = _count_pending_counts(tag_index, user_tag_names)
+        missing, catalog_missing = _count_pending_counts(
+            tag_index, user_tag_names
+        )
         total_pending = missing + catalog_missing
 
         if total_pending > 0:
@@ -435,7 +437,9 @@ def _group_tags(tags: list[Tag]) -> dict[str, list[str]]:
     return grouped
 
 
-def _count_pending_counts(tag_index, user_tag_names: list[str]) -> tuple[int, int]:
+def _count_pending_counts(
+    tag_index, user_tag_names: list[str]
+) -> tuple[int, int]:
     """Return (missing_counts, missing_from_catalog) for user tags."""
     name_to_entry = {t.name.lower(): t for t in tag_index._catalog.tags}
     missing = 0
