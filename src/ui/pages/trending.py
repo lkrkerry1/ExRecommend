@@ -48,6 +48,16 @@ def render_trending_page() -> None:
         top_k = st.slider("Results to show", 5, 50, 25)
 
     if st.button("🔄 Fetch & Score", type="primary"):
+        # Collect user tags BEFORE scraping to avoid self-comparison
+        from ...storage.database import get_all_galleries
+
+        all_user_galleries = get_all_galleries(session)
+        user_tag_set: set[str] = set()
+        for ug in all_user_galleries:
+            for tag in ug.tags:
+                user_tag_set.add(tag.name)
+        user_tags = list(user_tag_set)
+
         with st.spinner(
             f"Scraping {source} ({pages} pages) via api.php..."
         ):
@@ -82,16 +92,7 @@ def render_trending_page() -> None:
             session.close()
             return
 
-        # Score trending galleries with TF-IDF against favourites
-        # Collect all user tags from DB
-        from ...storage.database import get_all_galleries
-
-        all_user_galleries = get_all_galleries(session)
-        user_tag_set: set[str] = set()
-        for ug in all_user_galleries:
-            for tag in ug.tags:
-                user_tag_set.add(tag.name)
-        user_tags = list(user_tag_set)
+        # Score trending galleries with TF-IDF against user favourites
 
         scored = _score_trending_galleries(tagged, user_tags)
 
