@@ -1,6 +1,6 @@
 """SQLAlchemy ORM models for ExRecommend."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TypedDict
 
 from sqlalchemy import Column, ForeignKey, Integer, String, Table
@@ -73,7 +73,9 @@ class GalleryItem(Base):
     )
     posted_date: Mapped[datetime | None] = mapped_column(nullable=True)
     favorited_at: Mapped[datetime | None] = mapped_column(nullable=True)
-    crawled_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    crawled_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC).replace(tzinfo=None)
+    )
 
     # --- Community / quality metadata (added in v2) ---
     rating: Mapped[float | None] = mapped_column(nullable=True)
